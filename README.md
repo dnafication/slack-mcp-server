@@ -3,9 +3,9 @@
 
 Model Context Protocol (MCP) server for Slack Workspaces. The most powerful MCP Slack server — supports Stdio, SSE and HTTP transports, proxy settings, DMs, Group DMs, Smart History fetch (by date or count), may work via OAuth or in complete stealth mode with no permissions and scopes in Workspace 😏.
 
-> [!IMPORTANT]  
+> [!IMPORTANT]
 > We need your support! Each month, over 30,000 engineers visit this repository, and more than 9,000 are already using it.
-> 
+>
 > If you appreciate the work our [contributors](https://github.com/korotovsky/slack-mcp-server/graphs/contributors) have put into this project, please consider giving the repository a star.
 
 This feature-rich Slack MCP Server has:
@@ -28,6 +28,20 @@ This feature-rich Slack MCP Server has:
 ### Add Message Demo
 
 ![Add Message](images/feature-2.gif)
+
+## slack-cli
+
+A standalone command-line tool for reading your Slack workspace — no running MCP server required.
+
+```bash
+go build -o build/slack-cli ./cmd/slack-cli
+export SLACK_MCP_XOXP_TOKEN=xoxp-...
+./build/slack-cli history -channel "#general"
+./build/slack-cli unreads -types dm -mentions
+./build/slack-cli search -query "deployment failed"
+```
+
+See **[docs/04-slack-cli.md](docs/04-slack-cli.md)** for full documentation, all commands, and examples.
 
 ## Tools
 

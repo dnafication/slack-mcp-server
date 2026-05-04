@@ -10,6 +10,7 @@ GIT_COMMIT_HASH = $(shell git rev-parse HEAD)
 GIT_VERSION = $(shell git describe --tags --always --dirty)
 BUILD_TIME = $(shell date -u '+%Y-%m-%dT%H:%M:%SZ')
 BINARY_NAME = slack-mcp-server
+CLI_NAME = slack-cli
 LD_FLAGS = -s -w \
 	-X '$(PACKAGE)/pkg/version.CommitHash=$(GIT_COMMIT_HASH)' \
 	-X '$(PACKAGE)/pkg/version.Version=$(GIT_VERSION)' \
@@ -49,6 +50,11 @@ clean: ## Clean up all build artifacts
 .PHONY: build
 build: clean tidy format ## Build the project
 	go build $(COMMON_BUILD_ARGS) -o ./build/$(BINARY_NAME) ./cmd/slack-mcp-server
+	go build $(COMMON_BUILD_ARGS) -o ./build/$(CLI_NAME) ./cmd/slack-cli
+
+.PHONY: build-cli
+build-cli: tidy format ## Build only the CLI tool
+	go build $(COMMON_BUILD_ARGS) -o ./build/$(CLI_NAME) ./cmd/slack-cli
 
 .PHONY: build-all-platforms
 build-all-platforms: clean tidy format ## Build the project for all platforms

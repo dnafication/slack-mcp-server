@@ -1,0 +1,1347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Slack MCP Server — Interactive Docs</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #22263a;
+    --border: #2e3352;
+    --accent: #5b8dee;
+    --accent2: #7c5cbf;
+    --green: #3ecf8e;
+    --orange: #f5a623;
+    --red: #e05c5c;
+    --text: #e0e4f0;
+    --muted: #8890b0;
+    --code-bg: #111420;
+    --sidebar-w: 260px;
+    --header-h: 58px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+    display: flex;
+    min-height: 100vh;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* ── Sidebar ─────────────────────────────────────────── */
+  #sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0;
+    width: var(--sidebar-w);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    z-index: 100;
+    padding: 0 0 40px;
+  }
+  #sidebar .logo {
+    padding: 18px 20px 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px; font-weight: 700;
+    letter-spacing: .04em; color: var(--accent);
+    display: flex; align-items: center; gap: 10px;
+  }
+  #sidebar .logo svg { flex-shrink: 0; }
+  #sidebar nav { padding: 12px 0; }
+  #sidebar nav a {
+    display: block; padding: 7px 20px;
+    color: var(--muted); font-size: 13px;
+    border-left: 3px solid transparent;
+    transition: color .15s, border-color .15s;
+  }
+  #sidebar nav a.active, #sidebar nav a:hover {
+    color: var(--text); background: rgba(91,141,238,.08);
+    border-left-color: var(--accent);
+    text-decoration: none;
+  }
+  #sidebar nav .section-label {
+    padding: 14px 20px 4px;
+    font-size: 10px; font-weight: 700; letter-spacing: .1em;
+    color: var(--muted); text-transform: uppercase;
+  }
+
+  /* ── Main content ─────────────────────────────────────── */
+  #content {
+    margin-left: var(--sidebar-w);
+    flex: 1;
+    padding: 0 48px 100px;
+    max-width: 1060px;
+  }
+
+  /* ── Sections ─────────────────────────────────────────── */
+  section { padding: 60px 0 20px; border-bottom: 1px solid var(--border); }
+  section:last-child { border-bottom: none; }
+  h1 { font-size: 2rem; font-weight: 800; margin-bottom: 10px; }
+  h2 { font-size: 1.45rem; font-weight: 700; margin-bottom: 18px; color: var(--text); }
+  h3 { font-size: 1.05rem; font-weight: 600; margin-bottom: 10px; color: var(--accent); }
+  p { margin-bottom: 14px; }
+  ul { margin: 0 0 14px 20px; }
+  li { margin-bottom: 5px; }
+  strong { color: var(--text); }
+
+  /* ── Badges ───────────────────────────────────────────── */
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+  .badge {
+    padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 600;
+    letter-spacing: .03em;
+  }
+  .badge-go    { background:#00acd7; color:#000; }
+  .badge-mcp   { background:var(--accent2); color:#fff; }
+  .badge-slack { background:#4a154b; color:#fff; }
+  .badge-green { background:var(--green); color:#000; }
+  .badge-orange{ background:var(--orange); color:#000; }
+
+  /* ── Code blocks ──────────────────────────────────────── */
+  .code-wrap { position: relative; margin: 18px 0; border-radius: 10px; overflow: hidden; }
+  .code-header {
+    display: flex; justify-content: space-between; align-items: center;
+    background: var(--surface2); padding: 8px 16px;
+    font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border);
+  }
+  .code-header .filename { color: var(--accent); font-weight: 600; }
+  .copy-btn {
+    background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+    padding: 3px 10px; border-radius: 5px; cursor: pointer; font-size: 11px;
+    transition: all .15s;
+  }
+  .copy-btn:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .code-body {
+    background: var(--code-bg); padding: 18px 20px; overflow-x: auto;
+    max-height: 440px; transition: max-height .3s ease;
+  }
+  .code-body.collapsed { max-height: 120px; }
+  pre { font-family: 'Fira Code', 'Cascadia Code', 'Consolas', monospace; font-size: 13px; line-height: 1.6; }
+  .kw { color: #7c9cee; }
+  .str { color: #98d882; }
+  .cmt { color: #5e6887; font-style: italic; }
+  .fn { color: #e8c07d; }
+  .typ { color: #79b8ff; }
+  .num { color: #f08080; }
+  .expand-btn {
+    display: block; width: 100%; text-align: center; padding: 6px;
+    background: var(--surface2); border: none; cursor: pointer; color: var(--muted);
+    font-size: 12px; transition: color .15s;
+    border-top: 1px solid var(--border);
+  }
+  .expand-btn:hover { color: var(--accent); }
+
+  /* ── Cards ────────────────────────────────────────────── */
+  .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; margin: 24px 0; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 20px;
+    transition: border-color .2s, transform .2s;
+  }
+  .card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .card h3 { font-size: 14px; margin-bottom: 8px; }
+  .card p { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  .card .file-list { font-size: 12px; color: var(--muted); }
+  .card .file-list span { display: block; padding: 2px 0; }
+
+  /* ── Tabs ─────────────────────────────────────────────── */
+  .tabs { display: flex; gap: 0; margin-bottom: 0; border-bottom: 2px solid var(--border); }
+  .tab-btn {
+    padding: 10px 22px; background: none; border: none; cursor: pointer;
+    color: var(--muted); font-size: 14px; font-weight: 600;
+    border-bottom: 2px solid transparent; margin-bottom: -2px;
+    transition: color .15s, border-color .15s;
+  }
+  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab-panel { display: none; padding-top: 20px; }
+  .tab-panel.active { display: block; }
+
+  /* ── Flow diagrams ────────────────────────────────────── */
+  .flow-wrap { margin: 24px 0; }
+  .flow-svg { width: 100%; overflow: visible; }
+  .step-box { cursor: pointer; }
+  .step-box rect { rx: 8; ry: 8; transition: fill .2s; }
+  .step-box:hover rect { filter: brightness(1.2); }
+  .step-detail {
+    display: none; margin: 0; background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 14px 18px; font-size: 13px; color: var(--muted);
+    line-height: 1.6;
+  }
+  .step-detail.open { display: block; }
+  .step-detail strong { color: var(--text); }
+
+  /* ── Architecture diagram ────────────────────────────── */
+  .arch-svg { display: block; margin: 0 auto; max-width: 860px; }
+
+  /* ── Table ────────────────────────────────────────────── */
+  .ref-table { width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 13px; }
+  .ref-table th { background: var(--surface2); padding: 10px 14px; text-align: left; color: var(--muted); font-weight: 600; border-bottom: 2px solid var(--border); }
+  .ref-table td { padding: 9px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .ref-table tr:hover td { background: var(--surface); }
+  .ref-table .path { color: var(--accent); font-family: monospace; font-size: 12px; }
+  .ref-table .role { color: var(--text); }
+  .ref-table .note { color: var(--muted); font-size: 12px; }
+
+  /* ── Callouts ─────────────────────────────────────────── */
+  .callout {
+    display: flex; gap: 12px; background: var(--surface); border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0; padding: 14px 18px; margin: 18px 0; font-size: 14px;
+  }
+  .callout.warn { border-left-color: var(--orange); }
+  .callout.tip  { border-left-color: var(--green); }
+  .callout .icon { font-size: 18px; flex-shrink: 0; }
+  .callout .body { color: var(--muted); }
+  .callout .body strong { color: var(--text); }
+
+  /* ── Hero ─────────────────────────────────────────────── */
+  #hero { border-bottom: 1px solid var(--border); padding: 64px 0 48px; }
+  #hero h1 { font-size: 2.4rem; background: linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .hero-meta { color: var(--muted); font-size: 14px; margin-top: 6px; }
+
+  /* ── Token type grid ──────────────────────────────────── */
+  .token-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 20px 0; }
+  .token-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+  .token-card h4 { font-family: monospace; font-size: 15px; margin-bottom: 8px; }
+  .token-card.xoxp h4 { color: var(--green); }
+  .token-card.xoxb h4 { color: var(--orange); }
+  .token-card.xoxc h4 { color: var(--accent); }
+  .token-card ul { font-size: 13px; color: var(--muted); list-style: none; margin: 0; }
+  .token-card ul li::before { content: '✓ '; color: var(--green); }
+  .token-card ul li.no::before { content: '✗ '; color: var(--red); }
+
+  /* ── Scrollbar ────────────────────────────────────────── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--surface); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+  @media (max-width: 900px) {
+    #sidebar { display: none; }
+    #content { margin-left: 0; padding: 0 20px 60px; }
+    .token-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ══════════════════ SIDEBAR ══════════════════ -->
+<aside id="sidebar">
+  <div class="logo">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M22.08 9c-.5-1.5-2-2.5-3.5-2.5H15V5a3 3 0 00-6 0v1.5H5.5C4 6.5 2.5 7.5 2 9l-1 3a2 2 0 001.5 2.5L3 15v3a2 2 0 002 2h14a2 2 0 002-2v-3l.5-.5A2 2 0 0023 12l-1-3z"/>
+    </svg>
+    slack-mcp-server
+  </div>
+  <nav id="sidenav">
+    <div class="section-label">Overview</div>
+    <a href="#hero">Introduction</a>
+    <a href="#architecture">System Architecture</a>
+    <div class="section-label">Boot Sequence</div>
+    <a href="#boot">Startup &amp; Initialization</a>
+    <div class="section-label">Core Abstractions</div>
+    <a href="#abstractions">Types &amp; Interfaces</a>
+    <div class="section-label">Execution Flows</div>
+    <a href="#flow-history">conversations_history</a>
+    <a href="#flow-unreads">conversations_unreads</a>
+    <a href="#flow-auth">Auth &amp; Transport</a>
+    <div class="section-label">Deep Dives</div>
+    <a href="#dive-provider">Provider &amp; Cache</a>
+    <a href="#dive-edge">Edge (Stealth) API</a>
+    <a href="#dive-transport">HTTP Transport</a>
+    <a href="#dive-handler">Tool Handlers</a>
+    <a href="#dive-limiter">Rate Limiting</a>
+    <div class="section-label">Reference</div>
+    <a href="#tools-list">All Tools</a>
+    <a href="#env-vars">Environment Variables</a>
+    <a href="#file-ref">Source File Reference</a>
+  </nav>
+</aside>
+
+<!-- ══════════════════ CONTENT ══════════════════ -->
+<main id="content">
+
+<!-- ─── HERO ──────────────────────────────────────────────── -->
+<section id="hero">
+  <h1>Slack MCP Server</h1>
+  <p class="hero-meta">Go · 39 source files · github.com/korotovsky/slack-mcp-server</p>
+  <div class="badges">
+    <span class="badge badge-go">Go 1.24</span>
+    <span class="badge badge-mcp">Model Context Protocol</span>
+    <span class="badge badge-slack">Slack API</span>
+    <span class="badge badge-green">Stdio / SSE / HTTP</span>
+    <span class="badge badge-orange">Stealth Mode</span>
+  </div>
+  <p>
+    A <strong>Model Context Protocol (MCP) server</strong> that exposes Slack workspace operations as
+    tools that any MCP-compatible AI model (Claude, GPT-4, etc.) can call directly.  The server acts as
+    a bridge: it receives structured JSON-RPC calls via stdio, SSE, or HTTP, translates them into Slack
+    API calls, and returns results as compact CSV — ideal for LLM context windows.
+  </p>
+  <p>
+    The design's central non-obvious property is its <strong>dual authentication strategy</strong>.
+    The server supports both official OAuth tokens (<code>xoxp</code>/<code>xoxb</code>) and
+    "stealth" browser session tokens (<code>xoxc</code>+<code>xoxd</code>), unlocking Slack's
+    undocumented Edge API — giving it features like fast unread counts and user search that the
+    official API doesn't expose.
+  </p>
+  <div class="callout tip">
+    <span class="icon">💡</span>
+    <div class="body">
+      <strong>Key capabilities:</strong> read/search messages, post messages, add reactions, list channels &amp; users, manage user groups, fetch file attachments, get unread messages with priority inbox sorting — all via MCP tool calls.
+    </div>
+  </div>
+</section>
+
+<!-- ─── ARCHITECTURE ──────────────────────────────────────── -->
+<section id="architecture">
+  <h2>System Architecture</h2>
+  <p>The server is a pipeline: <em>transport → server/middleware → handler → provider → Slack API</em>.
+  Each layer has a single responsibility and depends only on the layer below it.</p>
+
+  <svg class="arch-svg" viewBox="0 0 860 520" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+        <path d="M0,0 L0,6 L8,3 z" fill="#5b8dee"/>
+      </marker>
+      <marker id="arr-o" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+        <path d="M0,0 L0,6 L8,3 z" fill="#f5a623"/>
+      </marker>
+      <marker id="arr-g" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+        <path d="M0,0 L0,6 L8,3 z" fill="#3ecf8e"/>
+      </marker>
+    </defs>
+
+    <!-- AI Client box -->
+    <rect x="20" y="30" width="140" height="60" rx="10" fill="#1a1d27" stroke="#5b8dee" stroke-width="1.5"/>
+    <text x="90" y="56" text-anchor="middle" fill="#e0e4f0" font-size="13" font-weight="700">AI Client</text>
+    <text x="90" y="74" text-anchor="middle" fill="#8890b0" font-size="11">(Claude / GPT)</text>
+
+    <!-- Transport layer -->
+    <rect x="240" y="10" width="360" height="104" rx="10" fill="#22263a" stroke="#2e3352" stroke-width="1.5"/>
+    <text x="420" y="34" text-anchor="middle" fill="#8890b0" font-size="11" font-weight="700" letter-spacing=".05em">TRANSPORT LAYER  ·  pkg/transport</text>
+    <rect x="258" y="44" width="96" height="34" rx="7" fill="#1a1d27" stroke="#5b8dee" stroke-width="1"/>
+    <text x="306" y="66" text-anchor="middle" fill="#e0e4f0" font-size="12">stdio</text>
+    <rect x="366" y="44" width="96" height="34" rx="7" fill="#1a1d27" stroke="#5b8dee" stroke-width="1"/>
+    <text x="414" y="66" text-anchor="middle" fill="#e0e4f0" font-size="12">SSE</text>
+    <rect x="474" y="44" width="96" height="34" rx="7" fill="#1a1d27" stroke="#5b8dee" stroke-width="1"/>
+    <text x="522" y="66" text-anchor="middle" fill="#e0e4f0" font-size="12">HTTP</text>
+    <text x="420" y="100" text-anchor="middle" fill="#8890b0" font-size="10">uTLS fingerprinting · proxy support · cert injection</text>
+
+    <!-- Arrow: AI → Transport -->
+    <line x1="160" y1="60" x2="236" y2="60" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#arr)"/>
+    <text x="198" y="53" text-anchor="middle" fill="#5b8dee" font-size="10">MCP JSON-RPC</text>
+
+    <!-- Server + Middleware -->
+    <rect x="240" y="135" width="360" height="80" rx="10" fill="#22263a" stroke="#2e3352" stroke-width="1.5"/>
+    <text x="420" y="156" text-anchor="middle" fill="#8890b0" font-size="11" font-weight="700" letter-spacing=".05em">MCP SERVER  ·  pkg/server</text>
+    <rect x="258" y="164" width="148" height="34" rx="7" fill="#1a1d27" stroke="#7c5cbf" stroke-width="1"/>
+    <text x="332" y="186" text-anchor="middle" fill="#e0e4f0" font-size="11.5">Tool Registry (17 tools)</text>
+    <rect x="418" y="164" width="164" height="34" rx="7" fill="#1a1d27" stroke="#7c5cbf" stroke-width="1"/>
+    <text x="500" y="186" text-anchor="middle" fill="#e0e4f0" font-size="11.5">Middleware Chain</text>
+
+    <!-- Arrow T→S -->
+    <line x1="420" y1="114" x2="420" y2="131" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#arr)"/>
+
+    <!-- Handlers -->
+    <rect x="240" y="238" width="360" height="80" rx="10" fill="#22263a" stroke="#2e3352" stroke-width="1.5"/>
+    <text x="420" y="260" text-anchor="middle" fill="#8890b0" font-size="11" font-weight="700" letter-spacing=".05em">HANDLERS  ·  pkg/handler</text>
+    <rect x="258" y="268" width="100" height="32" rx="7" fill="#1a1d27" stroke="#3ecf8e" stroke-width="1"/>
+    <text x="308" y="288" text-anchor="middle" fill="#e0e4f0" font-size="11">Conversations</text>
+    <rect x="368" y="268" width="80" height="32" rx="7" fill="#1a1d27" stroke="#3ecf8e" stroke-width="1"/>
+    <text x="408" y="288" text-anchor="middle" fill="#e0e4f0" font-size="11">Channels</text>
+    <rect x="458" y="268" width="84" height="32" rx="7" fill="#1a1d27" stroke="#3ecf8e" stroke-width="1"/>
+    <text x="500" y="288" text-anchor="middle" fill="#e0e4f0" font-size="11">UserGroups</text>
+
+    <!-- Arrow S→H -->
+    <line x1="420" y1="215" x2="420" y2="234" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#arr)"/>
+
+    <!-- Provider -->
+    <rect x="240" y="342" width="360" height="64" rx="10" fill="#22263a" stroke="#2e3352" stroke-width="1.5"/>
+    <text x="420" y="364" text-anchor="middle" fill="#8890b0" font-size="11" font-weight="700" letter-spacing=".05em">PROVIDER  ·  pkg/provider</text>
+    <rect x="258" y="372" width="148" height="26" rx="6" fill="#1a1d27" stroke="#f5a623" stroke-width="1"/>
+    <text x="332" y="389" text-anchor="middle" fill="#e0e4f0" font-size="11">ApiProvider + Cache</text>
+    <rect x="418" y="372" width="164" height="26" rx="6" fill="#1a1d27" stroke="#f5a623" stroke-width="1"/>
+    <text x="500" y="389" text-anchor="middle" fill="#e0e4f0" font-size="11">MCPSlackClient (facade)</text>
+
+    <!-- Arrow H→P -->
+    <line x1="420" y1="318" x2="420" y2="338" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#arr)"/>
+
+    <!-- Slack APIs -->
+    <rect x="120" y="440" width="170" height="60" rx="10" fill="#1a1d27" stroke="#4a154b" stroke-width="2"/>
+    <text x="205" y="466" text-anchor="middle" fill="#e0e4f0" font-size="13" font-weight="700">Standard API</text>
+    <text x="205" y="484" text-anchor="middle" fill="#8890b0" font-size="10">slack-go/slack  ·  xoxp/xoxb/xoxc</text>
+
+    <rect x="320" y="440" width="170" height="60" rx="10" fill="#1a1d27" stroke="#4a154b" stroke-width="2"/>
+    <text x="405" y="466" text-anchor="middle" fill="#e0e4f0" font-size="13" font-weight="700">Edge API</text>
+    <text x="405" y="484" text-anchor="middle" fill="#8890b0" font-size="10">edgeapi.slack.com  ·  xoxc/xoxd only</text>
+
+    <rect x="520" y="440" width="170" height="60" rx="10" fill="#1a1d27" stroke="#4a154b" stroke-width="2"/>
+    <text x="605" y="466" text-anchor="middle" fill="#e0e4f0" font-size="13" font-weight="700">Webclient API</text>
+    <text x="605" y="484" text-anchor="middle" fill="#8890b0" font-size="10">workspace.slack.com/api  ·  browser</text>
+
+    <!-- Arrow P→APIs -->
+    <line x1="340" y1="406" x2="240" y2="436" stroke="#f5a623" stroke-width="1.5" marker-end="url(#arr-o)"/>
+    <line x1="420" y1="406" x2="420" y2="436" stroke="#f5a623" stroke-width="1.5" marker-end="url(#arr-o)"/>
+    <line x1="500" y1="406" x2="590" y2="436" stroke="#f5a623" stroke-width="1.5" marker-end="url(#arr-o)"/>
+
+    <!-- Cache label -->
+    <rect x="660" y="280" width="160" height="100" rx="10" fill="#1a1d27" stroke="#2e3352" stroke-width="1.5" stroke-dasharray="5,3"/>
+    <text x="740" y="304" text-anchor="middle" fill="#8890b0" font-size="11" font-weight="700">CACHE  (on-disk)</text>
+    <text x="740" y="322" text-anchor="middle" fill="#8890b0" font-size="10">users_cache.json</text>
+    <text x="740" y="338" text-anchor="middle" fill="#8890b0" font-size="10">channels_cache_v2.json</text>
+    <text x="740" y="356" text-anchor="middle" fill="#8890b0" font-size="10">atomic pointer snapshots</text>
+    <text x="740" y="372" text-anchor="middle" fill="#8890b0" font-size="10">TTL: 1h (configurable)</text>
+    <line x1="600" y1="375" x2="656" y2="340" stroke="#2e3352" stroke-width="1.5" stroke-dasharray="4,3"/>
+
+    <!-- Auth label -->
+    <rect x="660" y="155" width="160" height="76" rx="10" fill="#1a1d27" stroke="#2e3352" stroke-width="1.5" stroke-dasharray="5,3"/>
+    <text x="740" y="178" text-anchor="middle" fill="#8890b0" font-size="11" font-weight="700">AUTH MIDDLEWARE</text>
+    <text x="740" y="196" text-anchor="middle" fill="#8890b0" font-size="10">pkg/server/auth</text>
+    <text x="740" y="212" text-anchor="middle" fill="#8890b0" font-size="10">stdio: always pass</text>
+    <text x="740" y="226" text-anchor="middle" fill="#8890b0" font-size="10">SSE/HTTP: Bearer token</text>
+    <line x1="600" y1="198" x2="656" y2="198" stroke="#2e3352" stroke-width="1.5" stroke-dasharray="4,3"/>
+  </svg>
+
+  <div class="callout">
+    <span class="icon">🔁</span>
+    <div class="body">
+      <strong>Response format:</strong> All tool results are returned as <strong>CSV text</strong>, not JSON. This is intentional — CSV is significantly more token-efficient for LLM context windows, and the paginated cursor is embedded as the last column of the last row.
+    </div>
+  </div>
+</section>
+
+<!-- ─── BOOT ───────────────────────────────────────────────── -->
+<section id="boot">
+  <h2>Boot &amp; Initialization</h2>
+  <p>The startup sequence is designed to be <em>non-blocking where possible</em>: cache warming happens in a background goroutine, so SSE/HTTP servers start accepting connections immediately.  Stdio mode is the exception — it must wait for cache readiness before starting, because there's no way to signal "not yet ready" over a stdio stream.</p>
+
+  <div class="flow-wrap">
+    <svg class="flow-svg" viewBox="0 0 800 460" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="a2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L0,6 L8,3 z" fill="#5b8dee"/>
+        </marker>
+      </defs>
+      <!-- Steps -->
+      <!-- 1 -->
+      <g class="step-box" onclick="toggleDetail('bd1')">
+        <rect x="20" y="20" width="220" height="50" rx="8" fill="#22263a" stroke="#5b8dee" stroke-width="1.5"/>
+        <text x="130" y="42" text-anchor="middle" fill="#e0e4f0" font-size="13" font-weight="700">1. Parse flags + env</text>
+        <text x="130" y="59" text-anchor="middle" fill="#8890b0" font-size="11">-t, -e, SLACK_MCP_*</text>
+      </g>
+      <!-- 2 -->
+      <g class="step-box" onclick="toggleDetail('bd2')">
+        <rect x="20" y="110" width="220" height="50" rx="8" fill="#22263a" stroke="#5b8dee" stroke-width="1.5"/>
+        <text x="130" y="132" text-anchor="middle" fill="#e0e4f0" font-size="13" font-weight="700">2. Build logger</text>
+        <text x="130" y="149" text-anchor="middle" fill="#8890b0" font-size="11">JSON / console, stderr for stdio</text>
+      </g>
+      <!-- 3 -->
+      <g class="step-box" onclick="toggleDetail('bd3')">
+        <rect x="20" y="200" width="220" height="50" rx="8" fill="#22263a" stroke="#7c5cbf" stroke-width="1.5"/>
+        <text x="130" y="222" text-anchor="middle" fill="#e0e4f0" font-size="13" font-weight="700">3. provider.New()</text>
+        <text x="130" y="239" text-anchor="middle" fill="#8890b0" font-size="11">token priority: xoxp &gt; xoxb &gt; xoxc+d</text>
+      </g>
+      <!-- 4 -->
+      <g class="step-box" onclick="toggleDetail('bd4')">
+        <rect x="20" y="290" width="220" height="50" rx="8" fill="#22263a" stroke="#7c5cbf" stroke-width="1.5"/>
+        <text x="130" y="312" text-anchor="middle" fill="#e0e4f0" font-size="13" font-weight="700">4. NewMCPServer()</text>
+        <text x="130" y="329" text-anchor="middle" fill="#8890b0" font-size="11">register 17 tools + resources</text>
+      </g>
+      <!-- 5 -->
+      <g class="step-box" onclick="toggleDetail('bd5')">
+        <rect x="20" y="380" width="220" height="50" rx="8" fill="#22263a" stroke="#3ecf8e" stroke-width="1.5"/>
+        <text x="130" y="402" text-anchor="middle" fill="#e0e4f0" font-size="13" font-weight="700">5. Cache goroutine</text>
+        <text x="130" y="419" text-anchor="middle" fill="#8890b0" font-size="11">RefreshUsers + RefreshChannels</text>
+      </g>
+
+      <!-- Arrows left column -->
+      <line x1="130" y1="70" x2="130" y2="106" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#a2)"/>
+      <line x1="130" y1="160" x2="130" y2="196" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#a2)"/>
+      <line x1="130" y1="250" x2="130" y2="286" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#a2)"/>
+      <line x1="130" y1="340" x2="130" y2="376" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#a2)"/>
+
+      <!-- Transport fork (right side) -->
+      <rect x="380" y="200" width="180" height="44" rx="8" fill="#1a1d27" stroke="#5b8dee" stroke-width="1"/>
+      <text x="470" y="219" text-anchor="middle" fill="#e0e4f0" font-size="12">transport = stdio?</text>
+      <text x="470" y="235" text-anchor="middle" fill="#8890b0" font-size="11">block until IsReady()</text>
+
+      <rect x="600" y="200" width="170" height="44" rx="8" fill="#1a1d27" stroke="#5b8dee" stroke-width="1"/>
+      <text x="685" y="219" text-anchor="middle" fill="#e0e4f0" font-size="12">SSE / HTTP</text>
+      <text x="685" y="235" text-anchor="middle" fill="#8890b0" font-size="11">start immediately</text>
+
+      <rect x="380" y="290" width="390" height="44" rx="8" fill="#22263a" stroke="#3ecf8e" stroke-width="1.5"/>
+      <text x="575" y="312" text-anchor="middle" fill="#e0e4f0" font-size="12" font-weight="700">ServeStdio / ServeSSE / ServeHTTP</text>
+      <text x="575" y="328" text-anchor="middle" fill="#8890b0" font-size="11">blocking — serve MCP JSON-RPC</text>
+
+      <!-- from step 4 to fork -->
+      <line x1="240" y1="315" x2="376" y2="222" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#a2)"/>
+      <line x1="560" y1="222" x2="596" y2="222" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#a2)"/>
+      <line x1="470" y1="244" x2="470" y2="286" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#a2)"/>
+      <line x1="685" y1="244" x2="685" y2="280" stroke="#5b8dee" stroke-width="1.5"/>
+      <line x1="685" y1="280" x2="578" y2="286" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#a2)"/>
+    </svg>
+  </div>
+
+  <!-- Click-detail panels -->
+  <div id="bd1" class="step-detail">
+    <strong>Flag &amp; env parsing</strong><br>
+    <code>-t</code> / <code>--transport</code> selects stdio (default), sse, or http.<br>
+    <code>-e</code> / <code>--enabled-tools</code> allows restricting which of the 17 tools are registered.<br>
+    Validated immediately — invalid tool names or mixed allow/deny channel configs abort at startup with a clear error.
+  </div>
+  <div id="bd2" class="step-detail">
+    <strong>Logger construction</strong><br>
+    Uses zap. JSON format is auto-detected from environment signals (K8s, Docker, non-TTY) or forced via <code>SLACK_MCP_LOG_FORMAT=json</code>. In stdio mode, all logs go to <strong>stderr</strong> to avoid corrupting the MCP binary protocol on stdout.
+  </div>
+  <div id="bd3" class="step-detail">
+    <strong>provider.New()</strong><br>
+    Token priority: <code>SLACK_MCP_XOXP_TOKEN</code> → <code>SLACK_MCP_XOXB_TOKEN</code> → <code>SLACK_MCP_XOXC_TOKEN + SLACK_MCP_XOXD_TOKEN</code>.<br>
+    Calls <code>validateAuthAndGetTeamID()</code> which does an auth.test call — if tokens are bad, the server refuses to start. The TeamID is used as a cache file prefix so multiple workspaces don't share caches.
+  </div>
+  <div id="bd4" class="step-detail">
+    <strong>NewMCPServer()</strong><br>
+    Registers all enabled tools with their parameter schemas. Some tools are gated:<br>
+    • <code>conversations_add_message</code> requires <code>SLACK_MCP_ADD_MESSAGE_TOOL</code> to be set.<br>
+    • <code>attachment_get_data</code> requires <code>SLACK_MCP_ATTACHMENT_TOOL</code>.<br>
+    • <code>conversations_search_messages</code> and <code>conversations_unreads</code> are skipped for bot tokens (xoxb) which lack the necessary API scopes.<br>
+    Wraps every tool with 3 middleware: error recovery, logger, auth.
+  </div>
+  <div id="bd5" class="step-detail">
+    <strong>Cache warm-up goroutine</strong><br>
+    Runs <code>RefreshUsers</code> then <code>RefreshChannels</code> concurrently. Each checks the on-disk JSON cache first (TTL 1h default), and only calls the Slack API if the cache is expired or missing. Once both are ready, <code>IsReady()</code> returns true. In stdio mode, the main goroutine polls <code>IsReady()</code> in a 100ms loop before calling <code>ServeStdio</code>.
+  </div>
+
+  <div class="code-wrap">
+    <div class="code-header">
+      <span class="filename">cmd/slack-mcp-server/main.go</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+    <div class="code-body" id="code-boot">
+<pre><span class="cmt">// startup sequence (simplified)</span>
+<span class="kw">func</span> <span class="fn">main</span>() {
+    <span class="cmt">// 1. flags</span>
+    flag.StringVar(&transport, <span class="str">"transport"</span>, <span class="str">"stdio"</span>, ...)
+    flag.StringVar(&enabledToolsFlag, <span class="str">"enabled-tools"</span>, <span class="str">""</span>, ...)
+    flag.Parse()
+
+    <span class="cmt">// 2. logger — stderr for stdio, stdout otherwise</span>
+    logger, _ := newLogger(transport)
+
+    <span class="cmt">// 3. provider (validates tokens, builds HTTP client, initialises caches)</span>
+    p := provider.New(transport, logger)
+
+    <span class="cmt">// 4. MCP server with tools + middleware chain</span>
+    s := server.NewMCPServer(p, logger, enabledTools)
+
+    <span class="cmt">// 5. background cache warm-up</span>
+    <span class="kw">go</span> <span class="kw">func</span>() {
+        newUsersWatcher(p, &once, logger)()
+        newChannelsWatcher(p, &once, logger)()
+    }()
+
+    <span class="kw">switch</span> transport {
+    <span class="kw">case</span> <span class="str">"stdio"</span>:
+        <span class="kw">for</span> { <span class="kw">if</span> ready, _ := p.IsReady(); ready { <span class="kw">break</span> }; time.Sleep(<span class="num">100</span>*time.Millisecond) }
+        s.ServeStdio()  <span class="cmt">// blocks</span>
+    <span class="kw">case</span> <span class="str">"sse"</span>:
+        s.ServeSSE(<span class="str">":" + port</span>).Start(host+<span class="str">":"</span>+port)
+    <span class="kw">case</span> <span class="str">"http"</span>:
+        s.ServeHTTP(<span class="str">":" + port</span>).Start(host+<span class="str">":"</span>+port)
+    }
+}</pre>
+    </div>
+  </div>
+</section>
+
+<!-- ─── ABSTRACTIONS ──────────────────────────────────────── -->
+<section id="abstractions">
+  <h2>Core Abstractions</h2>
+  <p>Five types form the vocabulary of the entire system.</p>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab(this,'tab-slackapi')">SlackAPI interface</button>
+    <button class="tab-btn" onclick="switchTab(this,'tab-provider')">ApiProvider</button>
+    <button class="tab-btn" onclick="switchTab(this,'tab-channel')">Channel</button>
+    <button class="tab-btn" onclick="switchTab(this,'tab-message')">Message</button>
+    <button class="tab-btn" onclick="switchTab(this,'tab-tokenmode')">Token Modes</button>
+  </div>
+
+  <div id="tab-slackapi" class="tab-panel active">
+    <p>The <code>SlackAPI</code> interface is the central seam in the system. Both the real <code>MCPSlackClient</code> and test mocks implement it. It merges the standard <code>slack-go</code> client methods with custom Edge API methods behind a single surface, so handlers never know which backend they're talking to.</p>
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="filename">pkg/provider/api.go — SlackAPI interface (excerpt)</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <div class="code-body">
+<pre><span class="kw">type</span> <span class="typ">SlackAPI</span> <span class="kw">interface</span> {
+    <span class="cmt">// Standard slack-go methods</span>
+    <span class="fn">AuthTest</span>() (*slack.AuthTestResponse, error)
+    <span class="fn">PostMessageContext</span>(ctx context.Context, channel string, opts ...slack.MsgOption) (string, string, error)
+    <span class="fn">GetConversationHistoryContext</span>(ctx context.Context, p *slack.GetConversationHistoryParameters) (*slack.GetConversationHistoryResponse, error)
+    <span class="fn">SearchContext</span>(ctx context.Context, query string, p slack.SearchParameters) (*slack.SearchMessages, *slack.SearchFiles, error)
+    <span class="fn">GetConversationsContext</span>(ctx context.Context, p *slack.GetConversationsParameters) ([]slack.Channel, string, error)
+    <span class="fn">GetConversationsForUserContext</span>(ctx context.Context, p *slack.GetConversationsForUserParameters) ([]slack.Channel, string, error)
+
+    <span class="cmt">// Edge API methods (xoxc/xoxd only)</span>
+    <span class="fn">ClientUserBoot</span>(ctx context.Context) (*edge.ClientUserBootResponse, error)
+    <span class="fn">ClientCounts</span>(ctx context.Context) (edge.ClientCountsResponse, error)
+    <span class="fn">UsersSearch</span>(ctx context.Context, query string, count int) ([]slack.User, error)
+    <span class="fn">GetMutedChannels</span>(ctx context.Context) (map[string]bool, error)
+
+    <span class="cmt">// User groups</span>
+    <span class="fn">GetUserGroupsContext</span>(ctx context.Context, opts ...slack.GetUserGroupsOption) ([]slack.UserGroup, error)
+    <span class="fn">UpdateUserGroupMembersContext</span>(ctx context.Context, group string, members string, opts ...slack.UpdateUserGroupMembersOption) (slack.UserGroup, error)
+    <span class="cmt">// ... 20+ more methods</span>
+}</pre>
+      </div>
+    </div>
+    <div class="callout">
+      <span class="icon">🔍</span>
+      <div class="body">
+        <strong>Design note:</strong> <code>GetConversationsContext</code> in <code>MCPSlackClient</code> is not a thin wrapper — for Enterprise Grid + non-OAuth tokens, it runs a complex dedup merge of Edge API results and standard API pagination, returning a single deduplicated list. Callers see a simple interface; the complexity is invisible.
+      </div>
+    </div>
+  </div>
+
+  <div id="tab-provider" class="tab-panel">
+    <p><code>ApiProvider</code> wraps the <code>SlackAPI</code> client and owns the caches. It uses atomic pointers to <em>immutable snapshots</em> — reads never need a lock, and writes atomically swap in a new snapshot. This enables zero-copy concurrent reads across all tool handlers.</p>
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="filename">pkg/provider/api.go — ApiProvider struct</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <div class="code-body">
+<pre><span class="kw">type</span> <span class="typ">ApiProvider</span> <span class="kw">struct</span> {
+    transport <span class="typ">string</span>
+    client    <span class="typ">SlackAPI</span>      <span class="cmt">// the merged Slack+Edge client</span>
+    logger    *zap.Logger
+
+    rateLimiter        *rate.Limiter   <span class="cmt">// Tier2: 3s/req, burst 3</span>
+    cacheTTL           time.Duration   <span class="cmt">// default 1h, 0=forever</span>
+    minRefreshInterval time.Duration   <span class="cmt">// default 30s (prevents API hammering)</span>
+
+    <span class="cmt">// Immutable snapshot pattern: atomic pointer, no lock on reads</span>
+    usersSnapshot   atomic.Pointer[<span class="typ">UsersCache</span>]
+    channelsSnapshot atomic.Pointer[<span class="typ">ChannelsCache</span>]
+    <span class="cmt">// ... ready flags, last-refresh timestamps, mutexes for writes</span>
+}
+
+<span class="kw">type</span> <span class="typ">UsersCache</span> <span class="kw">struct</span> {
+    Users    map[string]slack.User <span class="cmt">// ID → User</span>
+    UsersInv map[string]string     <span class="cmt">// name → ID (for @handle lookup)</span>
+}
+<span class="kw">type</span> <span class="typ">ChannelsCache</span> <span class="kw">struct</span> {
+    Channels    map[string]<span class="typ">Channel</span>  <span class="cmt">// ID → Channel</span>
+    ChannelsInv map[string]string    <span class="cmt">// name → ID (for #name lookup)</span>
+}</pre>
+      </div>
+    </div>
+  </div>
+
+  <div id="tab-channel" class="tab-panel">
+    <p><code>Channel</code> is the server's internal channel representation. Unlike the raw <code>slack.Channel</code> struct, names are always pre-formatted with <code>#</code> or <code>@</code> prefixes, DM names are resolved to <code>@username</code> via the users cache, and group DM member names are resolved too.</p>
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="filename">pkg/provider/api.go — Channel</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <div class="code-body">
+<pre><span class="kw">type</span> <span class="typ">Channel</span> <span class="kw">struct</span> {
+    ID          string   <span class="cmt">// e.g. C065H568ZAT</span>
+    Name        string   <span class="cmt">// "#general", "@alice", "@group-name"</span>
+    Topic       string
+    Purpose     string   <span class="cmt">// DM: "DM with Alice", MPIM: "Group DM with Alice, Bob"</span>
+    MemberCount int
+    IsMpIM      bool
+    IsIM        bool
+    IsPrivate   bool
+    IsExtShared bool     <span class="cmt">// true → partner channel (ext-* classification)</span>
+    User        string   <span class="cmt">// user ID for IM channels (enables DM channel lookup by user)</span>
+    Members     []string
+}</pre>
+      </div>
+    </div>
+    <p>The <code>mapChannel()</code> function handles the complex name-resolution logic: for IMs it looks up the user in the cache to set <code>@username</code>; for MPIMs it joins all member real names into a human-readable purpose string.</p>
+  </div>
+
+  <div id="tab-message" class="tab-panel">
+    <p><code>Message</code> is the canonical output type. Every tool that returns messages serialises a <code>[]Message</code> slice to CSV. The <code>Cursor</code> field is populated only on the last item, encoding the next-page token.</p>
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="filename">pkg/handler/conversations.go — Message</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <div class="code-body">
+<pre><span class="kw">type</span> <span class="typ">Message</span> <span class="kw">struct</span> {
+    MsgID         string  <span class="cmt">// Slack timestamp (doubles as unique ID)</span>
+    UserID        string
+    UserName      string
+    RealName      string
+    Channel       string  <span class="cmt">// display name with # or @</span>
+    ThreadTs      string  <span class="cmt">// non-empty means it's in a thread</span>
+    Text          string  <span class="cmt">// processed: links normalised, special chars cleaned</span>
+    Time          string  <span class="cmt">// RFC3339 UTC</span>
+    Reactions     string  <span class="cmt">// "thumbsup:3|heart:1"</span>
+    BotName       string  <span class="cmt">// set for bot_message subtype</span>
+    FileCount     int
+    AttachmentIDs string  <span class="cmt">// comma-separated file IDs</span>
+    HasMedia      bool    <span class="cmt">// true if files or image blocks present</span>
+    Cursor        string  <span class="cmt">// ONLY on last row — next page token</span>
+}</pre>
+      </div>
+    </div>
+  </div>
+
+  <div id="tab-tokenmode" class="tab-panel">
+    <p>Token type determines which API surface and which tools are available.</p>
+    <div class="token-grid">
+      <div class="token-card xoxp">
+        <h4>xoxp-* (OAuth user)</h4>
+        <ul>
+          <li>Full conversation history</li>
+          <li>Search messages</li>
+          <li>Unread messages (slower fallback)</li>
+          <li>Post messages</li>
+          <li>User groups</li>
+          <li class="no">Edge API (ClientCounts)</li>
+          <li class="no">Fast unread single-call</li>
+        </ul>
+      </div>
+      <div class="token-card xoxb">
+        <h4>xoxb-* (bot)</h4>
+        <ul>
+          <li>Conversation history</li>
+          <li>Post messages</li>
+          <li>Channel list</li>
+          <li class="no">Search messages</li>
+          <li class="no">Unread messages</li>
+          <li class="no">Edge API</li>
+          <li class="no">User search (regex only)</li>
+        </ul>
+      </div>
+      <div class="token-card xoxc">
+        <h4>xoxc+xoxd (stealth)</h4>
+        <ul>
+          <li>All xoxp features</li>
+          <li>Fast ClientCounts unreads</li>
+          <li>Edge UsersSearch</li>
+          <li>Enterprise Grid DMs</li>
+          <li>Muted channel filter</li>
+          <li>uTLS browser fingerprint</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout warn">
+      <span class="icon">⚠️</span>
+      <div class="body">
+        <strong>No-permission stealth mode:</strong> xoxc+xoxd tokens are extracted from a browser session. The server impersonates the browser at the TLS layer (uTLS fingerprinting) so Slack's bot-detection can't distinguish the traffic from a real Slack client — hence "no scopes required in the workspace."
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ─── FLOW: conversations_history ───────────────────────── -->
+<section id="flow-history">
+  <h2>Execution Flow: <code>conversations_history</code></h2>
+  <p>The most-used tool. Fetches messages from a channel, with an unusual dual-mode limit system: you can pass a time expression (<code>"7d"</code>) <em>or</em> a count (<code>"50"</code>).</p>
+
+  <div class="flow-wrap">
+    <svg class="flow-svg" viewBox="0 0 820 130" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="a3" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L0,6 L8,3 z" fill="#5b8dee"/>
+        </marker>
+      </defs>
+      <!-- Boxes -->
+      <g class="step-box" onclick="toggleDetail('fh1')">
+        <rect x="10" y="35" width="120" height="56" rx="8" fill="#22263a" stroke="#5b8dee" stroke-width="1.5"/>
+        <text x="70" y="59" text-anchor="middle" fill="#e0e4f0" font-size="12" font-weight="700">Parse params</text>
+        <text x="70" y="76" text-anchor="middle" fill="#8890b0" font-size="10">limit: "7d" or "50"</text>
+      </g>
+      <g class="step-box" onclick="toggleDetail('fh2')">
+        <rect x="160" y="35" width="120" height="56" rx="8" fill="#22263a" stroke="#5b8dee" stroke-width="1.5"/>
+        <text x="220" y="59" text-anchor="middle" fill="#e0e4f0" font-size="12" font-weight="700">Resolve channel</text>
+        <text x="220" y="76" text-anchor="middle" fill="#8890b0" font-size="10">#name → ID via cache</text>
+      </g>
+      <g class="step-box" onclick="toggleDetail('fh3')">
+        <rect x="310" y="35" width="130" height="56" rx="8" fill="#22263a" stroke="#7c5cbf" stroke-width="1.5"/>
+        <text x="375" y="59" text-anchor="middle" fill="#e0e4f0" font-size="12" font-weight="700">Slack API call</text>
+        <text x="375" y="76" text-anchor="middle" fill="#8890b0" font-size="10">GetConversationHistory</text>
+      </g>
+      <g class="step-box" onclick="toggleDetail('fh4')">
+        <rect x="470" y="35" width="130" height="56" rx="8" fill="#22263a" stroke="#3ecf8e" stroke-width="1.5"/>
+        <text x="535" y="59" text-anchor="middle" fill="#e0e4f0" font-size="12" font-weight="700">Convert messages</text>
+        <text x="535" y="76" text-anchor="middle" fill="#8890b0" font-size="10">resolve UIDs, clean text</text>
+      </g>
+      <g class="step-box" onclick="toggleDetail('fh5')">
+        <rect x="630" y="35" width="130" height="56" rx="8" fill="#22263a" stroke="#3ecf8e" stroke-width="1.5"/>
+        <text x="695" y="59" text-anchor="middle" fill="#e0e4f0" font-size="12" font-weight="700">Marshal CSV</text>
+        <text x="695" y="76" text-anchor="middle" fill="#8890b0" font-size="10">cursor on last row</text>
+      </g>
+      <!-- Arrows -->
+      <line x1="130" y1="63" x2="156" y2="63" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#a3)"/>
+      <line x1="280" y1="63" x2="306" y2="63" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#a3)"/>
+      <line x1="440" y1="63" x2="466" y2="63" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#a3)"/>
+      <line x1="600" y1="63" x2="626" y2="63" stroke="#5b8dee" stroke-width="1.5" marker-end="url(#a3)"/>
+    </svg>
+  </div>
+
+  <div id="fh1" class="step-detail open">
+    <strong>Parse params:</strong> The <code>limit</code> string is inspected. If it ends with <code>d</code>/<code>w</code>/<code>m</code>, it's a time expression: <code>oldest = now - duration</code>, <code>limit = 1000</code>. If it's a plain integer, it becomes the Slack API's <code>limit</code> param directly. If a <code>cursor</code> is provided, <code>limit</code> must be empty (mutually exclusive). The channel_id is also resolved here if it starts with <code>#</code> or <code>@</code>.
+  </div>
+  <div id="fh2" class="step-detail">
+    <strong>Channel resolution:</strong> If <code>channel_id</code> is a raw ID (<code>Cxxxxxxx</code>), it passes through unchanged. If it's a name (<code>#general</code>, <code>@alice</code>), the ChannelsInv map is consulted. On a miss, <code>ForceRefreshChannels()</code> is called once (rate-limited to 30s), then the lookup retries. This lazy-refresh prevents stale-cache failures without hammering the API.
+  </div>
+  <div id="fh3" class="step-detail">
+    <strong>Slack API call:</strong> Calls <code>slack.GetConversationHistoryContext</code> with <code>ChannelID</code>, <code>Oldest</code>/<code>Latest</code> timestamps (from time expression) or <code>Limit</code> (count). <code>Cursor</code> is forwarded for pagination. This always uses the standard slack-go client (not edge), so it works for all token types.
+  </div>
+  <div id="fh4" class="step-detail">
+    <strong>Convert messages:</strong> Each <code>slack.Message</code> is converted to a <code>Message</code> struct. UID → name lookup uses the atomic users cache snapshot. Bot messages (subtype <code>bot_message</code>) are included with <code>BotName</code> filled in. Slack <code>mrkdwn</code> link syntax (<code>&lt;URL|label&gt;</code>) is normalised to plain text by <code>text.ProcessText</code>. Activity messages (join/leave) are filtered unless <code>include_activity_messages=true</code>.
+  </div>
+  <div id="fh5" class="step-detail">
+    <strong>Marshal CSV:</strong> The <code>gocsv</code> library serialises the <code>[]Message</code> slice. If <code>HasMore=true</code> on the response, the last message's <code>Cursor</code> field is set to <code>ResponseMetaData.NextCursor</code>. The MCP client (LLM) can pass this cursor back on the next call to get the next page.
+  </div>
+
+  <div class="code-wrap">
+    <div class="code-header">
+      <span class="filename">pkg/handler/conversations.go — ConversationsHistoryHandler</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+    <div class="code-body">
+<pre><span class="kw">func</span> (ch *<span class="typ">ConversationsHandler</span>) <span class="fn">ConversationsHistoryHandler</span>(
+    ctx context.Context, request mcp.CallToolRequest,
+) (*mcp.CallToolResult, error) {
+    params, _ := ch.<span class="fn">parseParamsToolConversations</span>(ctx, request)
+    <span class="cmt">// parseParamsToolConversations resolves #name→ID and converts</span>
+    <span class="cmt">// time expressions ("7d") into oldest/latest timestamps</span>
+
+    historyParams := slack.<span class="typ">GetConversationHistoryParameters</span>{
+        ChannelID: params.channel,
+        Limit:     params.limit,     <span class="cmt">// 0 if time-based</span>
+        Oldest:    params.oldest,    <span class="cmt">// "" if count-based</span>
+        Latest:    params.latest,
+        Cursor:    params.cursor,
+    }
+    history, _ := ch.apiProvider.Slack().<span class="fn">GetConversationHistoryContext</span>(ctx, &historyParams)
+
+    messages := ch.<span class="fn">convertMessagesFromHistory</span>(history.Messages, params.channel, params.activity)
+
+    <span class="kw">if</span> len(messages) > <span class="num">0</span> && history.HasMore {
+        messages[len(messages)-<span class="num">1</span>].Cursor = history.ResponseMetaData.NextCursor
+    }
+    <span class="kw">return</span> <span class="fn">marshalMessagesToCSV</span>(messages)
+}</pre>
+    </div>
+  </div>
+</section>
+
+<!-- ─── FLOW: conversations_unreads ──────────────────────── -->
+<section id="flow-unreads">
+  <h2>Execution Flow: <code>conversations_unreads</code></h2>
+  <p>The most architecturally interesting tool. It routes to two completely different code paths depending on the token type. The xoxc/xoxd path uses a single Edge API call (<code>client.counts</code>); the xoxp path must scan channels one by one.</p>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab(this,'uf-fast')">xoxc/xoxd (fast path)</button>
+    <button class="tab-btn" onclick="switchTab(this,'uf-slow')">xoxp (fallback path)</button>
+  </div>
+
+  <div id="uf-fast" class="tab-panel active">
+    <div class="flow-wrap">
+      <svg class="flow-svg" viewBox="0 0 760 130" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="a4" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L8,3 z" fill="#3ecf8e"/>
+          </marker>
+        </defs>
+        <g class="step-box" onclick="toggleDetail('uf1')">
+          <rect x="10" y="35" width="130" height="56" rx="8" fill="#22263a" stroke="#3ecf8e" stroke-width="1.5"/>
+          <text x="75" y="57" text-anchor="middle" fill="#e0e4f0" font-size="12" font-weight="700">GetMutedChannels</text>
+          <text x="75" y="74" text-anchor="middle" fill="#8890b0" font-size="10">Edge prefs API</text>
+        </g>
+        <g class="step-box" onclick="toggleDetail('uf2')">
+          <rect x="170" y="35" width="130" height="56" rx="8" fill="#22263a" stroke="#3ecf8e" stroke-width="1.5"/>
+          <text x="235" y="57" text-anchor="middle" fill="#e0e4f0" font-size="12" font-weight="700">ClientCounts</text>
+          <text x="235" y="74" text-anchor="middle" fill="#8890b0" font-size="10">single Edge call</text>
+        </g>
+        <g class="step-box" onclick="toggleDetail('uf3')">
+          <rect x="330" y="35" width="130" height="56" rx="8" fill="#22263a" stroke="#3ecf8e" stroke-width="1.5"/>
+          <text x="395" y="57" text-anchor="middle" fill="#e0e4f0" font-size="12" font-weight="700">Filter + Sort</text>
+          <text x="395" y="74" text-anchor="middle" fill="#8890b0" font-size="10">DM&gt;MPIM&gt;partner&gt;internal</text>
+        </g>
+        <g class="step-box" onclick="toggleDetail('uf4')">
+          <rect x="490" y="35" width="130" height="56" rx="8" fill="#22263a" stroke="#3ecf8e" stroke-width="1.5"/>
+          <text x="555" y="57" text-anchor="middle" fill="#e0e4f0" font-size="12" font-weight="700">Backfill counts</text>
+          <text x="555" y="74" text-anchor="middle" fill="#8890b0" font-size="10">history for 0 mentions</text>
+        </g>
+        <g class="step-box" onclick="toggleDetail('uf5')">
+          <rect x="640" y="35" width="110" height="56" rx="8" fill="#22263a" stroke="#3ecf8e" stroke-width="1.5"/>
+          <text x="695" y="57" text-anchor="middle" fill="#e0e4f0" font-size="12" font-weight="700">Fetch msgs</text>
+          <text x="695" y="74" text-anchor="middle" fill="#8890b0" font-size="10">per channel</text>
+        </g>
+        <line x1="140" y1="63" x2="166" y2="63" stroke="#3ecf8e" stroke-width="1.5" marker-end="url(#a4)"/>
+        <line x1="300" y1="63" x2="326" y2="63" stroke="#3ecf8e" stroke-width="1.5" marker-end="url(#a4)"/>
+        <line x1="460" y1="63" x2="486" y2="63" stroke="#3ecf8e" stroke-width="1.5" marker-end="url(#a4)"/>
+        <line x1="620" y1="63" x2="636" y2="63" stroke="#3ecf8e" stroke-width="1.5" marker-end="url(#a4)"/>
+      </svg>
+    </div>
+    <div id="uf1" class="step-detail open">
+      <strong>GetMutedChannels:</strong> Calls the Edge prefs API to get the list of muted channel IDs. If <code>include_muted=false</code> (default), channels in this set are excluded from results. Gracefully degrades — if the call fails, proceeds without mute filtering.
+    </div>
+    <div id="uf2" class="step-detail">
+      <strong>ClientCounts:</strong> A single call to <code>edgeapi.slack.com/cache/{teamID}/counts.json</code> returns unread counts for <em>all</em> channels, MPIMs, and IMs at once. This is the key advantage of xoxc/xoxd — no pagination, no per-channel polling. The response includes <code>HasUnreads</code>, <code>MentionCount</code>, <code>LastRead</code>, and <code>Latest</code> for every channel.
+    </div>
+    <div id="uf3" class="step-detail">
+      <strong>Filter + Sort:</strong> Channels are categorised as <code>dm</code>, <code>group_dm</code>, <code>partner</code> (IsExtShared), or <code>internal</code>. They're sorted by this priority: DMs first (highest signal), then group DMs, then partner channels, then internal. The <code>mentions_only</code> flag skips channels where <code>MentionCount == 0</code>.
+    </div>
+    <div id="uf4" class="step-detail">
+      <strong>Backfill counts:</strong> <code>client.counts</code> gives <code>MentionCount</code>, not total unread count. If a channel has unreads but <code>MentionCount == 0</code>, the handler calls <code>GetConversationHistoryContext</code> with <code>Oldest=LastRead</code> to count messages since the last-read timestamp (up to 20). This "backfill" gives accurate counts without requiring a separate unread-count endpoint.
+    </div>
+    <div id="uf5" class="step-detail">
+      <strong>Fetch messages:</strong> If <code>include_messages=true</code> (default), actual message content is fetched for each unread channel using <code>GetConversationHistoryContext(Oldest=LastRead)</code>. Results are limited to <code>max_messages_per_channel</code> (default 10) to control response size.
+    </div>
+  </div>
+
+  <div id="uf-slow" class="tab-panel">
+    <div class="callout warn">
+      <span class="icon">⚠️</span>
+      <div class="body">
+        <strong>xoxp token limitation:</strong> The standard Slack API provides no single endpoint for "all unread channels." The server must scan channels one by one. With the default <code>max_channels=50</code>, this costs up to ~300 API calls. Results may be partial on large workspaces.
+      </div>
+    </div>
+    <p>Path: <code>getUnreadsViaConversationsInfo()</code> → <code>scanTypeGroupForUnreads()</code></p>
+    <ol style="margin-left:20px; color: var(--muted); font-size:14px; line-height:2;">
+      <li>Divide budget: DMs get full <code>max_channels</code>; MPIMs and channels each get half.</li>
+      <li>For each type group, call <code>GetConversationsForUserContext</code> (not <code>conversations.list</code> — this is 37% fewer channels on average).</li>
+      <li>For each channel returned: call <code>GetConversationInfoContext</code> to get <code>LastRead</code> and <code>UnreadCount</code>.</li>
+      <li>For non-DMs (where <code>conversations.info</code> doesn't return <code>unread_count</code>): call <code>GetConversationHistoryContext(Oldest=LastRead)</code> to detect new messages.</li>
+      <li>Rate-limit every call via Tier3 limiter + retry on 429.</li>
+      <li>Prepend an <code>[xoxp token: scanned N channels...]</code> note to output so the LLM understands results may be partial.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ─── FLOW: Auth & Transport ──────────────────────────── -->
+<section id="flow-auth">
+  <h2>Execution Flow: Auth &amp; Transport Layer</h2>
+  <p>Authentication differs by transport. The middleware chain is the same for all tools — it runs before every tool handler.</p>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab(this,'at-stdio')">stdio</button>
+    <button class="tab-btn" onclick="switchTab(this,'at-sse')">SSE / HTTP</button>
+    <button class="tab-btn" onclick="switchTab(this,'at-tls')">uTLS Fingerprinting</button>
+  </div>
+
+  <div id="at-stdio" class="tab-panel active">
+    <p>In stdio mode, the process communicates via stdin/stdout using the MCP JSON-RPC protocol. Authentication is implicit — if you can run the process, you have access. The auth middleware short-circuits to <code>true</code> for stdio transport.</p>
+    <p>The key consequence: <strong>logs must go to stderr</strong>, not stdout. Any log line on stdout would corrupt the binary JSON-RPC framing. <code>newLogger()</code> sets the output path to <code>"stderr"</code> when <code>transport == "stdio"</code>.</p>
+  </div>
+
+  <div id="at-sse" class="tab-panel">
+    <p>For SSE and HTTP transports, a Bearer token can be required via <code>SLACK_MCP_API_KEY</code>. The middleware chain runs in order for every tool call:</p>
+    <ol style="margin-left:20px; color: var(--muted); font-size:14px; line-height:2.2;">
+      <li><strong>Auth middleware</strong> — extracts <code>Authorization</code> header, validates with constant-time comparison against <code>SLACK_MCP_API_KEY</code>.</li>
+      <li><strong>Logger middleware</strong> — logs tool name + params on entry, duration on exit.</li>
+      <li><strong>Error recovery middleware</strong> — catches any <code>error</code> returned by a handler and converts it to an MCP <code>isError=true</code> tool result. Without this, errors would become JSON-RPC <code>-32603</code> protocol errors that crash many MCP clients.</li>
+      <li><strong>Tool handler</strong> — the actual tool logic.</li>
+    </ol>
+    <div class="callout">
+      <span class="icon">💡</span>
+      <div class="body"><strong>Error recovery is non-obvious:</strong> MCP distinguishes between "protocol errors" (the tool call itself failed) and "tool errors" (the tool ran but returned an error result). Only the latter allows the LLM to see the error message and retry. The middleware ensures all handler errors become tool errors, never protocol errors.</div>
+    </div>
+  </div>
+
+  <div id="at-tls" class="tab-panel">
+    <p>When <code>SLACK_MCP_CUSTOM_TLS=true</code>, the server replaces Go's standard TLS stack with <a href="https://github.com/refraction-networking/utls" target="_blank">uTLS</a> — a library that lets you send any browser's exact TLS ClientHello fingerprint.</p>
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="filename">pkg/transport/transport.go — uTLS browser detection</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <div class="code-body">
+<pre><span class="kw">func</span> <span class="fn">detectBrowserFromUserAgent</span>(userAgent string) utls.ClientHelloID {
+    ua := strings.ToLower(userAgent)
+    <span class="kw">if</span> strings.Contains(ua, <span class="str">"edg/"</span>)     { <span class="kw">return</span> utls.HelloEdge_Auto    }
+    <span class="kw">if</span> strings.Contains(ua, <span class="str">"firefox/"</span>)  { <span class="kw">return</span> utls.HelloFirefox_Auto }
+    <span class="kw">if</span> strings.Contains(ua, <span class="str">"safari/"</span>) &&
+       !strings.Contains(ua, <span class="str">"chrome/"</span>)  { <span class="kw">return</span> utls.HelloSafari_Auto  }
+    <span class="kw">return</span> utls.HelloChrome_Auto  <span class="cmt">// default</span>
+}
+<span class="cmt">// The User-Agent in your env var controls which TLS fingerprint is presented
+// to Slack's servers — matching the actual browser avoids bot detection.</span></pre>
+      </div>
+    </div>
+    <p>The <code>uTLSTransport</code> implements <code>http.RoundTripper</code> and handles HTTP/2 negotiation via ALPN after the TLS handshake. Note: <strong>uTLS and proxy support are mutually exclusive</strong> — when using a proxy, the target server sees the proxy's TLS handshake anyway.</p>
+  </div>
+</section>
+
+<!-- ─── DEEP DIVES ─────────────────────────────────────────── -->
+
+<section id="dive-provider">
+  <h2>Deep Dive: Provider &amp; Cache</h2>
+  <p>The provider layer is the most complex part of the codebase. It owns two read-heavy caches (users and channels) that are hit on every request, and must handle: concurrent reads, periodic refresh, forced refresh on cache miss, TTL expiry, and multi-workspace isolation.</p>
+
+  <h3>Atomic Snapshot Pattern</h3>
+  <p>Rather than using a <code>sync.RWMutex</code> around a map, the caches use Go's <code>atomic.Pointer</code> to store <em>immutable snapshots</em>. A write builds a new map from scratch, then atomically swaps in the pointer. Readers call <code>Load()</code> — zero-allocation, no lock, no contention.</p>
+
+  <div class="code-wrap">
+    <div class="code-header">
+      <span class="filename">pkg/provider/api.go — atomic snapshot read/write</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+    <div class="code-body">
+<pre><span class="cmt">// Read — called thousands of times per second, zero allocations</span>
+<span class="kw">func</span> (ap *<span class="typ">ApiProvider</span>) <span class="fn">ProvideUsersMap</span>() *<span class="typ">UsersCache</span> {
+    <span class="kw">return</span> ap.usersSnapshot.Load()  <span class="cmt">// atomic load, no lock</span>
+}
+
+<span class="cmt">// Write — builds new snapshot, then atomically swaps pointer</span>
+newSnapshot := &<span class="typ">UsersCache</span>{
+    Users:    make(map[string]slack.User, len(users)),
+    UsersInv: make(map[string]string, len(users)),
+}
+<span class="kw">for</span> _, user := <span class="kw">range</span> users {
+    newSnapshot.Users[user.ID] = user
+    newSnapshot.UsersInv[user.Name] = user.ID
+}
+ap.usersSnapshot.Store(newSnapshot)  <span class="cmt">// atomic store, readers see new snapshot instantly</span></pre>
+    </div>
+  </div>
+
+  <h3>Enterprise Grid Merge Strategy</h3>
+  <p>Enterprise Grid workspaces with non-OAuth tokens need both the Edge API (for DMs/MPIMs) and the standard API (for public/private channels) because neither covers everything. The client runs both, deduplicates by ID, and returns a merged list with an empty cursor so callers don't need to handle pagination from two sources simultaneously.</p>
+
+  <div class="callout">
+    <span class="icon">🏢</span>
+    <div class="body">
+      <strong>Edge API fallback:</strong> If the Edge API fails once, <code>edgeFailed=true</code> is set on the client and all subsequent calls go directly to the standard API. This prevents cascading failures in environments where the Edge API is blocked.
+    </div>
+  </div>
+
+  <h3>Cache Isolation by TeamID</h3>
+  <p>Cache files are prefixed with the TeamID returned by <code>auth.test</code>: e.g., <code>T123ABC_users_cache.json</code>. This means switching workspaces (different tokens) doesn't contaminate the cache — no manual cache deletion needed.</p>
+</section>
+
+<section id="dive-edge">
+  <h2>Deep Dive: Edge (Stealth) API</h2>
+  <p>The <code>pkg/provider/edge</code> package is a bespoke client for Slack's undocumented internal APIs — the same endpoints the Slack web client uses.</p>
+
+  <div class="card-grid">
+    <div class="card">
+      <h3>edgeapi.slack.com</h3>
+      <p>Cache endpoints like <code>/cache/{teamID}/counts.json</code> — returns per-channel unread counts in a single call.</p>
+      <div class="file-list">
+        <span>edge/client.go — PostJSON()</span>
+        <span>edge/client_boot.go — ClientUserBoot()</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>workspace.slack.com/api</h3>
+      <p>Webclient API for conversations, users, and prefs — e.g. <code>users.search</code>, <code>client.counts</code>, <code>conversations.view</code>.</p>
+      <div class="file-list">
+        <span>edge/search.go — UsersSearch()</span>
+        <span>edge/conversations.go — ConversationsView()</span>
+        <span>edge/prefs.go — GetMutedChannels()</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Rate limiting</h3>
+      <p>Edge client handles <code>429 Too Many Requests</code> internally with a single retry after the <code>Retry-After</code> header. A second 429 propagates as a <code>slack.RateLimitedError</code> to the caller.</p>
+      <div class="file-list">
+        <span>edge/edge.go — do()</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="code-wrap">
+    <div class="code-header">
+      <span class="filename">pkg/provider/edge/edge.go — API call pattern</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+    <div class="code-body">
+<pre><span class="cmt">// Two API surfaces: Edge (JSON POST) and Webclient (form POST)</span>
+
+<span class="cmt">// Edge: POST https://edgeapi.slack.com/cache/{teamID}/{path}</span>
+<span class="kw">func</span> (cl *<span class="typ">Client</span>) <span class="fn">PostJSON</span>(ctx context.Context, path string, req PostRequest) (*http.Response, error) {
+    req.SetToken(cl.token)
+    data, _ := json.Marshal(req)
+    r, _ := http.NewRequestWithContext(ctx, <span class="str">"POST"</span>, cl.edgeAPI+path, bytes.NewReader(data))
+    r.Header.Set(<span class="str">"Content-Type"</span>, <span class="str">"application/json"</span>)
+    <span class="kw">return</span> <span class="fn">do</span>(ctx, cl.cl, r)  <span class="cmt">// handles 429 with single retry</span>
+}
+
+<span class="cmt">// Webclient: POST https://{workspace}.slack.com/api/{path}</span>
+<span class="kw">func</span> (cl *<span class="typ">Client</span>) <span class="fn">Post</span>(ctx context.Context, path string, a any) (*http.Response, error) {
+    <span class="kw">return</span> cl.<span class="fn">PostFormRaw</span>(ctx, cl.webclientAPI+path, <span class="fn">values</span>(a, true))
+}
+<span class="cmt">// Every webclient request includes: token, _x_reason, _x_mode=online, _x_sonic=true, _x_app_name=client
+// These fields mimic the actual Slack web client's request headers</span></pre>
+    </div>
+  </div>
+</section>
+
+<section id="dive-transport">
+  <h2>Deep Dive: HTTP Transport</h2>
+  <p>The <code>pkg/transport</code> package builds an <code>*http.Client</code> that can optionally use uTLS browser fingerprinting. The transport is a composable chain of <code>http.RoundTripper</code> implementations.</p>
+
+  <div class="code-wrap">
+    <div class="code-header">
+      <span class="filename">pkg/transport/transport.go — ProvideHTTPClient()</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+    <div class="code-body">
+<pre><span class="kw">func</span> <span class="fn">ProvideHTTPClient</span>(cookies []*http.Cookie, logger *zap.Logger) *http.Client {
+    <span class="cmt">// Layer 1: inner transport (standard TLS or uTLS)</span>
+    <span class="kw">var</span> transport http.RoundTripper
+    <span class="kw">if</span> os.Getenv(<span class="str">"SLACK_MCP_CUSTOM_TLS"</span>) != <span class="str">""</span> {
+        <span class="cmt">// uTLS: mimics browser TLS fingerprint (Chrome/Firefox/Safari/Edge)</span>
+        transport = <span class="fn">NewUTLSTransport</span>(utlsConfig, proxy, clientHelloID, logger)
+    } <span class="kw">else</span> {
+        <span class="cmt">// Standard Go TLS with optional proxy and custom CA</span>
+        transport = &http.Transport{ Proxy: proxy, TLSClientConfig: ... }
+    }
+
+    <span class="cmt">// Layer 2: UserAgentTransport wraps any RoundTripper</span>
+    <span class="cmt">// injects User-Agent and session cookies on every request</span>
+    transport = <span class="fn">NewUserAgentTransport</span>(transport, userAgent, cookies, logger)
+
+    <span class="kw">return</span> &http.Client{ Transport: transport, Timeout: <span class="num">30</span>*time.Second }
+}</pre>
+    </div>
+  </div>
+
+  <p>The <code>uTLSTransport</code> also handles HTTP/2 negotiation itself via ALPN — if the TLS handshake negotiates <code>h2</code>, it creates an HTTP/2 client connection using <code>golang.org/x/net/http2</code>. This is necessary because Go's standard <code>http.Transport</code> does H2 negotiation internally and can't easily be combined with uTLS's custom handshake.</p>
+</section>
+
+<section id="dive-handler">
+  <h2>Deep Dive: Tool Handlers</h2>
+  <p>All handlers live in <code>pkg/handler/</code>. They share a uniform pattern: parse → validate → Slack API call → convert → marshal CSV. The <code>ConversationsHandler</code> is by far the largest — it handles 14 of the 17 tools.</p>
+
+  <div class="card-grid">
+    <div class="card">
+      <h3>ConversationsHandler</h3>
+      <p>History, replies, search, unreads, mark, add message, reactions, file downloads, user search. Owns <code>convertMessagesFromHistory()</code> and <code>resolveChannelID()</code>.</p>
+      <div class="file-list"><span>pkg/handler/conversations.go · 2300 lines</span></div>
+    </div>
+    <div class="card">
+      <h3>ChannelsHandler</h3>
+      <p>Lists channels via <code>GetConversationsContext</code>. Sorts by member count if <code>sort=popularity</code>. Also serves the <code>slack://ws/channels</code> resource endpoint.</p>
+      <div class="file-list"><span>pkg/handler/channels.go</span></div>
+    </div>
+    <div class="card">
+      <h3>UsergroupsHandler</h3>
+      <p>CRUD for Slack user groups. The <code>usergroups_me</code> tool (join/leave self) avoids the destructive full-replace semantics of <code>UpdateUserGroupMembers</code>.</p>
+      <div class="file-list"><span>pkg/handler/usergroups.go</span></div>
+    </div>
+  </div>
+
+  <h3>Smart Link Unfolding</h3>
+  <p>The <code>text.ProcessText()</code> pipeline normalises Slack's internal link format: <code>&lt;https://example.com|Example&gt;</code> → <code>https://example.com - Example</code>. Special characters that could break CSV parsing are stripped via <code>filterSpecialChars()</code>. URLs are protected (not stripped) during the special-char phase.</p>
+
+  <h3>Markdown → Slack Blocks</h3>
+  <p>When posting messages with <code>content_type=text/markdown</code>, the handler calls <code>slackGoUtil.ConvertMarkdownTextToBlocks()</code> to convert Markdown into Slack's Block Kit JSON. On conversion failure, it falls back to plain text. This lets LLMs write natural Markdown that renders nicely in Slack.</p>
+</section>
+
+<section id="dive-limiter">
+  <h2>Deep Dive: Rate Limiting</h2>
+  <p>The server uses a two-tier rate limiting strategy: <em>proactive</em> (token-bucket limiter before each call) and <em>reactive</em> (retry with backoff on HTTP 429).</p>
+
+  <div class="code-wrap">
+    <div class="code-header">
+      <span class="filename">pkg/limiter/limits.go + retry.go</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+    <div class="code-body">
+<pre><span class="cmt">// Tier definitions matching Slack's documented rate limit tiers</span>
+<span class="kw">var</span> (
+    Tier2      = tier{t: <span class="num">3</span>*time.Second, b: <span class="num">3</span>}   <span class="cmt">// ~20 req/min — used for channels/users bulk fetch</span>
+    Tier2boost = tier{t: <span class="num">300</span>*time.Millisecond, b: <span class="num">5</span>} <span class="cmt">// faster burst</span>
+    Tier3      = tier{t: <span class="num">1200</span>*time.Millisecond, b: <span class="num">4</span>} <span class="cmt">// ~50 req/min — used in unreads xoxp scan</span>
+)
+
+<span class="cmt">// Generic retry wrapper — caller provides the retry-after extractor</span>
+<span class="cmt">// (keeps limiter package free of slack-go dependency)</span>
+result, err := limiter.<span class="fn">CallWithRetry</span>(ctx, rl, <span class="num">2</span>,
+    <span class="kw">func</span>(err error) time.Duration {
+        <span class="kw">var</span> rle *slack.RateLimitedError
+        <span class="kw">if</span> errors.As(err, &rle) { <span class="kw">return</span> rle.RetryAfter }
+        <span class="kw">return</span> <span class="num">0</span>  <span class="cmt">// 0 = non-retryable</span>
+    },
+    <span class="kw">func</span>() (*slack.Channel, error) {
+        <span class="kw">return</span> client.<span class="fn">GetConversationInfoContext</span>(ctx, &input)
+    },
+)</pre>
+    </div>
+  </div>
+
+  <p>The <code>CallWithRetry</code> function is generic (Go generics <code>[T any]</code>) — it works with any Slack API call that returns <code>(T, error)</code>. This avoids code duplication across the many places where retry-on-rate-limit is needed.</p>
+
+  <div class="callout">
+    <span class="icon">⚡</span>
+    <div class="body">
+      <strong>Why proactive + reactive?</strong> Proactive limiting reduces 429s in the first place — it spaces requests to stay within the tier budget. But Slack's limits are not perfectly predictable (other clients in the workspace consume the same bucket), so reactive retry handles any that slip through.
+    </div>
+  </div>
+</section>
+
+<!-- ─── TOOLS LIST ─────────────────────────────────────────── -->
+<section id="tools-list">
+  <h2>All Tools (17)</h2>
+  <table class="ref-table">
+    <thead><tr><th>Tool name</th><th>Read/Write</th><th>Gated by</th><th>Token restriction</th></tr></thead>
+    <tbody>
+      <tr><td class="path">conversations_history</td><td>Read</td><td>—</td><td>all tokens</td></tr>
+      <tr><td class="path">conversations_replies</td><td>Read</td><td>—</td><td>all tokens</td></tr>
+      <tr><td class="path">conversations_search_messages</td><td>Read</td><td>—</td><td>xoxp / xoxc only (not xoxb)</td></tr>
+      <tr><td class="path">conversations_unreads</td><td>Read</td><td>—</td><td>xoxp / xoxc only (not xoxb)</td></tr>
+      <tr><td class="path">conversations_mark</td><td>Write</td><td>—</td><td>all tokens</td></tr>
+      <tr><td class="path">conversations_add_message</td><td>Write</td><td><code>SLACK_MCP_ADD_MESSAGE_TOOL</code></td><td>all tokens</td></tr>
+      <tr><td class="path">reactions_add</td><td>Write</td><td><code>SLACK_MCP_REACTION_TOOL</code></td><td>all tokens</td></tr>
+      <tr><td class="path">reactions_remove</td><td>Write</td><td><code>SLACK_MCP_REACTION_TOOL</code></td><td>all tokens</td></tr>
+      <tr><td class="path">attachment_get_data</td><td>Read</td><td><code>SLACK_MCP_ATTACHMENT_TOOL</code></td><td>all tokens</td></tr>
+      <tr><td class="path">channels_list</td><td>Read</td><td>—</td><td>all tokens</td></tr>
+      <tr><td class="path">users_search</td><td>Read</td><td>—</td><td>all tokens (Edge for xoxc, cache for OAuth)</td></tr>
+      <tr><td class="path">usergroups_list</td><td>Read</td><td>—</td><td>all tokens</td></tr>
+      <tr><td class="path">usergroups_me</td><td>Read/Write</td><td>—</td><td>all tokens</td></tr>
+      <tr><td class="path">usergroups_create</td><td>Write</td><td>—</td><td>all tokens</td></tr>
+      <tr><td class="path">usergroups_update</td><td>Write</td><td>—</td><td>all tokens</td></tr>
+      <tr><td class="path">usergroups_users_update</td><td>Write</td><td>—</td><td>all tokens</td></tr>
+      <tr><td class="path">attachment_get_data</td><td>Read</td><td><code>SLACK_MCP_ATTACHMENT_TOOL</code></td><td>all tokens</td></tr>
+    </tbody>
+  </table>
+  <p>Resources (not tools): <code>slack://&lt;workspace&gt;/channels</code> → CSV of all channels; <code>slack://&lt;workspace&gt;/users</code> → CSV of all users.</p>
+</section>
+
+<!-- ─── ENV VARS ──────────────────────────────────────────── -->
+<section id="env-vars">
+  <h2>Environment Variables</h2>
+  <table class="ref-table">
+    <thead><tr><th>Variable</th><th>Purpose</th><th>Default</th></tr></thead>
+    <tbody>
+      <tr><td class="path">SLACK_MCP_XOXP_TOKEN</td><td class="role">OAuth user token</td><td class="note">—</td></tr>
+      <tr><td class="path">SLACK_MCP_XOXB_TOKEN</td><td class="role">Bot token</td><td class="note">—</td></tr>
+      <tr><td class="path">SLACK_MCP_XOXC_TOKEN</td><td class="role">Browser session client token</td><td class="note">—</td></tr>
+      <tr><td class="path">SLACK_MCP_XOXD_TOKEN</td><td class="role">Browser session d-cookie</td><td class="note">—</td></tr>
+      <tr><td class="path">SLACK_MCP_HOST</td><td class="role">SSE/HTTP bind host</td><td class="note">127.0.0.1</td></tr>
+      <tr><td class="path">SLACK_MCP_PORT</td><td class="role">SSE/HTTP bind port</td><td class="note">13080</td></tr>
+      <tr><td class="path">SLACK_MCP_API_KEY</td><td class="role">Bearer token for SSE/HTTP auth</td><td class="note">unset = no auth</td></tr>
+      <tr><td class="path">SLACK_MCP_ADD_MESSAGE_TOOL</td><td class="role">Enable posting. Set to <code>true</code> or comma-separated channel IDs (prefix <code>!</code> to deny)</td><td class="note">unset = disabled</td></tr>
+      <tr><td class="path">SLACK_MCP_REACTION_TOOL</td><td class="role">Enable reactions. Same format as ADD_MESSAGE_TOOL</td><td class="note">unset = disabled</td></tr>
+      <tr><td class="path">SLACK_MCP_ATTACHMENT_TOOL</td><td class="role">Enable file downloads</td><td class="note">unset = disabled</td></tr>
+      <tr><td class="path">SLACK_MCP_CACHE_TTL</td><td class="role">Cache TTL. Formats: <code>1h</code>, <code>30m</code>, <code>3600</code> (s), <code>0</code> (forever)</td><td class="note">1h</td></tr>
+      <tr><td class="path">SLACK_MCP_MIN_REFRESH_INTERVAL</td><td class="role">Min interval between forced cache refreshes</td><td class="note">30s</td></tr>
+      <tr><td class="path">SLACK_MCP_USERS_CACHE</td><td class="role">Override users cache file path</td><td class="note">~/.cache/slack-mcp-server/{teamID}_users_cache.json</td></tr>
+      <tr><td class="path">SLACK_MCP_CHANNELS_CACHE</td><td class="role">Override channels cache file path</td><td class="note">~/.cache/slack-mcp-server/{teamID}_channels_cache_v2.json</td></tr>
+      <tr><td class="path">SLACK_MCP_PROXY</td><td class="role">HTTP/HTTPS proxy URL</td><td class="note">unset</td></tr>
+      <tr><td class="path">SLACK_MCP_CUSTOM_TLS</td><td class="role">Enable uTLS browser fingerprinting</td><td class="note">unset = standard TLS</td></tr>
+      <tr><td class="path">SLACK_MCP_USER_AGENT</td><td class="role">Custom User-Agent (also controls TLS fingerprint)</td><td class="note">Chrome/136 macOS</td></tr>
+      <tr><td class="path">SLACK_MCP_LOG_LEVEL</td><td class="role">Log level: debug, info, warn, error</td><td class="note">info</td></tr>
+      <tr><td class="path">SLACK_MCP_LOG_FORMAT</td><td class="role">Log format: json, console</td><td class="note">auto-detect</td></tr>
+      <tr><td class="path">SLACK_MCP_GOVSLACK</td><td class="role">Use slack-gov.com endpoints (US Gov cloud)</td><td class="note">false</td></tr>
+      <tr><td class="path">SLACK_MCP_ENABLED_TOOLS</td><td class="role">Comma-separated list of tool names to register (empty = all)</td><td class="note">all</td></tr>
+      <tr><td class="path">SLACK_MCP_ADD_MESSAGE_UNFURLING</td><td class="role">Domains to allow link unfurling on posted messages</td><td class="note">disabled</td></tr>
+      <tr><td class="path">SLACK_MCP_ADD_MESSAGE_MARK</td><td class="role">Mark channel as read after posting (<code>1</code>/<code>true</code>)</td><td class="note">disabled</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ─── FILE REFERENCE ────────────────────────────────────── -->
+<section id="file-ref">
+  <h2>Source File Reference</h2>
+  <table class="ref-table">
+    <thead><tr><th>File</th><th>Role</th></tr></thead>
+    <tbody>
+      <tr><td class="path">cmd/slack-mcp-server/main.go</td><td class="role">Entry point — flag parsing, logger, transport dispatch, cache warm-up</td></tr>
+      <tr><td class="path">pkg/server/server.go</td><td class="role">MCP server construction, tool registration, middleware chain, ServeStdio/SSE/HTTP</td></tr>
+      <tr><td class="path">pkg/server/auth/sse_auth.go</td><td class="role">Bearer token auth middleware for SSE/HTTP; no-op for stdio</td></tr>
+      <tr><td class="path">pkg/provider/api.go</td><td class="role">SlackAPI interface, MCPSlackClient (standard+edge facade), ApiProvider (cache, refresh, channel/user lookup)</td></tr>
+      <tr><td class="path">pkg/provider/edge/edge.go</td><td class="role">Core Edge API HTTP client — PostJSON, Post/form, rate-limit retry, uTLS-compatible</td></tr>
+      <tr><td class="path">pkg/provider/edge/client_boot.go</td><td class="role">ClientUserBoot — workspace bootstrap data including shared IMs</td></tr>
+      <tr><td class="path">pkg/provider/edge/conversations.go</td><td class="role">Webclient conversations.genericInfo, conversations.view</td></tr>
+      <tr><td class="path">pkg/provider/edge/search.go</td><td class="role">UsersSearch via Edge API</td></tr>
+      <tr><td class="path">pkg/provider/edge/prefs.go</td><td class="role">GetMutedChannels from user preferences</td></tr>
+      <tr><td class="path">pkg/provider/edge/dms.go</td><td class="role">DM-specific Edge API calls</td></tr>
+      <tr><td class="path">pkg/provider/edge/userlist.go</td><td class="role">User list via Edge API</td></tr>
+      <tr><td class="path">pkg/provider/edge/users.go</td><td class="role">Users Edge wrapper</td></tr>
+      <tr><td class="path">pkg/provider/edge/slacker.go</td><td class="role">GetConversationsContext (Enterprise merge), ClientCounts</td></tr>
+      <tr><td class="path">pkg/provider/edge/fasttime/</td><td class="role">Fast Slack timestamp parsing (arch-specific x64/386 optimisations)</td></tr>
+      <tr><td class="path">pkg/handler/conversations.go</td><td class="role">14 tool handlers: history, replies, search, unreads, mark, add message, reactions, files, users</td></tr>
+      <tr><td class="path">pkg/handler/channels.go</td><td class="role">channels_list tool + channels resource handler</td></tr>
+      <tr><td class="path">pkg/handler/usergroups.go</td><td class="role">5 usergroup tools: list, me, create, update, users_update</td></tr>
+      <tr><td class="path">pkg/limiter/limits.go</td><td class="role">Tier2/Tier3 rate limiter definitions</td></tr>
+      <tr><td class="path">pkg/limiter/retry.go</td><td class="role">Generic CallWithRetry[T] — proactive limiter + reactive backoff</td></tr>
+      <tr><td class="path">pkg/transport/transport.go</td><td class="role">ProvideHTTPClient — standard TLS or uTLS, proxy support, UserAgent injection</td></tr>
+      <tr><td class="path">pkg/text/text_processor.go</td><td class="role">ProcessText (Slack→plain), TimestampToIsoRFC3339, AttachmentsTo2CSV, link unfurling guard</td></tr>
+      <tr><td class="path">pkg/version/version.go</td><td class="role">Build-time version/commit/timestamp injection</td></tr>
+      <tr><td class="path">pkg/test/util/mcp.go</td><td class="role">MCP test helpers</td></tr>
+      <tr><td class="path">pkg/test/util/ngrok.go</td><td class="role">ngrok tunnel helper for integration tests</td></tr>
+    </tbody>
+  </table>
+</section>
+
+</main>
+
+<script>
+// ── Sidebar scroll-spy ──────────────────────────────────────
+const sections = document.querySelectorAll('section[id]');
+const navLinks  = document.querySelectorAll('#sidenav a');
+
+const observer = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      navLinks.forEach(a => {
+        a.classList.toggle('active', a.getAttribute('href') === '#' + e.target.id);
+      });
+    }
+  });
+}, { rootMargin: '-10% 0px -80% 0px', threshold: 0 });
+
+sections.forEach(s => observer.observe(s));
+
+// ── Tabs ────────────────────────────────────────────────────
+function switchTab(btn, panelId) {
+  const parent = btn.closest('section') || document;
+  parent.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  parent.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById(panelId).classList.add('active');
+}
+
+// ── Step detail toggle ──────────────────────────────────────
+function toggleDetail(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.toggle('open');
+}
+
+// ── Copy button ─────────────────────────────────────────────
+function copyCode(btn) {
+  const pre = btn.closest('.code-wrap').querySelector('pre');
+  navigator.clipboard.writeText(pre.innerText).then(() => {
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = 'Copy', 1800);
+  });
+}
+
+// ── Expand/collapse long code blocks ───────────────────────
+document.querySelectorAll('.code-body').forEach(body => {
+  if (body.scrollHeight > 460) {
+    body.classList.add('collapsed');
+    const btn = document.createElement('button');
+    btn.className = 'expand-btn';
+    btn.textContent = '▼ Show more';
+    btn.onclick = () => {
+      const collapsed = body.classList.toggle('collapsed');
+      btn.textContent = collapsed ? '▼ Show more' : '▲ Show less';
+    };
+    body.parentElement.appendChild(btn);
+  }
+});
+</script>
+</body>
+</html>

@@ -227,6 +227,7 @@ type MCPSlackClient struct {
 
 	authResponse *slack.AuthTestResponse
 	authProvider auth.Provider
+	logger       *zap.Logger
 
 	isEnterprise bool
 	isOAuth      bool
@@ -309,6 +310,7 @@ func NewMCPSlackClient(authProvider auth.Provider, logger *zap.Logger) (*MCPSlac
 		edgeClient:   edgeClient,
 		authResponse: authResponse,
 		authProvider: authProvider,
+		logger:       logger,
 		isEnterprise: isEnterprise,
 		isOAuth:      isOAuth,
 		isBotToken:   isBotToken,
@@ -450,7 +452,60 @@ func (c *MCPSlackClient) GetConversationsContext(ctx context.Context, params *sl
 		return c.slackClient.GetConversationsContext(ctx, params)
 	}
 
-	return c.slackClient.GetConversationsContext(ctx, params)
+	channels, nextcur, err := c.slackClient.GetConversationsContext(ctx, params)
+	if err != nil {
+		return channels, nextcur, err
+	}
+
+	// conversations.list may not return IMs with session tokens for some workspaces.
+	// On the first page only (no cursor), fall back to edge IMList if no IMs were found.
+	if params != nil && typesInclude(params.Types, "im") && params.Cursor == "" {
+		hasIM := false
+		for _, ch := range channels {
+			if ch.IsIM {
+				hasIM = true
+				break
+			}
+		}
+		if !hasIM {
+			ims, imErr := c.edgeClient.IMList(ctx)
+			if imErr == nil {
+				seen := make(map[string]struct{}, len(channels))
+				for _, ch := range channels {
+					seen[ch.ID] = struct{}{}
+				}
+				for _, im := range ims {
+					// Do not apply ExcludeArchived to IMs: for DMs, "archived" means the
+					// other user is deactivated, not that the conversation was administratively
+					// archived. These conversations are still valid and accessible.
+					if _, ok := seen[im.ID]; ok {
+						continue
+					}
+					var members []string
+					if im.User != "" {
+						members = []string{im.User}
+					}
+					channels = append(channels, slack.Channel{
+						GroupConversation: slack.GroupConversation{
+							Conversation: slack.Conversation{
+								ID:          im.ID,
+								IsIM:        true,
+								IsOrgShared: im.IsOrgShared,
+								IsExtShared: im.IsExtShared,
+								User:        im.User,
+							},
+							IsArchived: im.IsArchived,
+							Members:    members,
+						},
+					})
+				}
+			} else {
+				c.logger.Warn("Edge IMList fallback failed for IMs", zap.Error(imErr))
+			}
+		}
+	}
+
+	return channels, nextcur, err
 }
 
 func (c *MCPSlackClient) GetConversationsForUserContext(ctx context.Context, params *slack.GetConversationsForUserParameters) ([]slack.Channel, string, error) {
@@ -1185,15 +1240,10 @@ func (ap *ApiProvider) IsOAuth() bool {
 	return ok && client != nil && client.IsOAuth()
 }
 
-// SearchUsers searches for users by name, email, or display name.
-// For OAuth tokens (xoxp/xoxb), it searches the local users cache using regex matching.
-// For browser tokens (xoxc/xoxd), it uses the edge API's UsersSearch method.
+// SearchUsers searches for users by name, email, or display name using the local cache.
+// Cache-based search works for all token types (xoxp, xoxb, xoxc, xoxd).
 func (ap *ApiProvider) SearchUsers(ctx context.Context, query string, limit int) ([]slack.User, error) {
-	if ap.IsOAuth() {
-		return ap.searchUsersInCache(query, limit)
-	}
-
-	return ap.client.UsersSearch(ctx, query, limit)
+	return ap.searchUsersInCache(query, limit)
 }
 
 // searchUsersInCache performs a case-insensitive regex search on cached users.
@@ -1302,4 +1352,14 @@ func mapChannel(
 		User:        userID,
 		Members:     members,
 	}
+}
+
+// typesInclude returns true if the given type string is present in the types slice.
+func typesInclude(types []string, t string) bool {
+	for _, v := range types {
+		if v == t {
+			return true
+		}
+	}
+	return false
 }

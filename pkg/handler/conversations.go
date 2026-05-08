@@ -1426,6 +1426,29 @@ func (ch *ConversationsHandler) resolveChannelID(ctx context.Context, channel st
 		return channelsMaps.Channels[chn].ID, nil
 	}
 
+	// For @name lookups, ChannelsInv may have been keyed by user ID instead of name
+	// due to the race condition at startup (channels loaded before users were ready).
+	// Scan the Channels map for a matching IM before triggering a full refresh.
+	if strings.HasPrefix(channel, "@") {
+		name := strings.TrimPrefix(channel, "@")
+		usersMap := ch.apiProvider.ProvideUsersMap()
+		// Build a reverse lookup: username → userID
+		for uid, u := range usersMap.Users {
+			if u.Name == name || u.Profile.DisplayName == name {
+				// Find the IM channel for this user
+				for _, c := range channelsMaps.Channels {
+					if c.IsIM && c.User == uid {
+						ch.logger.Debug("Resolved @name via IM user scan",
+							zap.String("name", name),
+							zap.String("channel_id", c.ID))
+						return c.ID, nil
+					}
+				}
+				break
+			}
+		}
+	}
+
 	// Channel not found - try refreshing cache and retry once
 	ch.logger.Debug("Channel not found in cache, attempting refresh",
 		zap.String("channel", channel))
@@ -1541,6 +1564,7 @@ func (ch *ConversationsHandler) convertMessagesFromHistory(slackMessages []slack
 
 func (ch *ConversationsHandler) convertMessagesFromSearch(slackMessages []slack.SearchMessage) []Message {
 	usersMap := ch.apiProvider.ProvideUsersMap()
+	channelsMaps := ch.apiProvider.ProvideChannelsMaps()
 	var messages []Message
 	warn := false
 
@@ -1565,13 +1589,29 @@ func (ch *ConversationsHandler) convertMessagesFromSearch(slackMessages []slack.
 
 		hasMedia := hasImageBlocks(msg.Blocks)
 
+		// Resolve channel display name — for DMs, show @username instead of #userID
+		channelDisplay := fmt.Sprintf("#%s", msg.Channel.Name)
+		if cached, ok := channelsMaps.Channels[msg.Channel.ID]; ok {
+			if cached.IsIM && cached.User != "" {
+				if u, ok := usersMap.Users[cached.User]; ok {
+					channelDisplay = "@" + u.Name
+				} else {
+					channelDisplay = "@" + cached.User
+				}
+			} else if cached.IsMpIM {
+				channelDisplay = cached.Name
+			} else {
+				channelDisplay = "#" + cached.Name
+			}
+		}
+
 		messages = append(messages, Message{
 			MsgID:     msg.Timestamp,
 			UserID:    msg.User,
 			UserName:  userName,
 			RealName:  realName,
 			Text:      text.ProcessText(msgText),
-			Channel:   fmt.Sprintf("#%s", msg.Channel.Name),
+			Channel:   channelDisplay,
 			ThreadTs:  threadTs,
 			Time:      timestamp,
 			Reactions: "",

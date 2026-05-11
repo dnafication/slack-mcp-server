@@ -22,6 +22,7 @@ import (
 
 	"github.com/korotovsky/slack-mcp-server/pkg/handler"
 	"github.com/korotovsky/slack-mcp-server/pkg/provider"
+	"github.com/korotovsky/slack-mcp-server/pkg/tracker"
 	"github.com/mark3labs/mcp-go/mcp"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -207,6 +208,16 @@ func main() {
 	cmd := args[0]
 	rest := args[1:]
 
+	// report does not need auth — handle before tracker init and newDirectCaller.
+	if cmd == "report" {
+		runReport(rest)
+		return
+	}
+
+	// Initialise API call tracker (no-op unless SLACK_MCP_METRICS=1).
+	tracker.Init(strings.Join(os.Args[1:], " "))
+	defer tracker.Close()
+
 	// Allow "-help" / "--help" / "-h" on subcommands without needing auth.
 	if isHelpRequest(rest) {
 		dispatch(cmd, rest, nil, context.Background())
@@ -292,6 +303,8 @@ func dispatch(cmd string, rest []string, cl caller, ctx context.Context) {
 		runListTools(ctx, cl)
 	case "whoami":
 		runWhoami(ctx, cl, rest)
+	case "report":
+		runReport(rest)
 	case "help", "--help", "-h":
 		globalUsage()
 	default:
@@ -638,6 +651,47 @@ func runWhoami(ctx context.Context, cl caller, args []string) {
 	call(ctx, cl, "whoami", map[string]any{})
 }
 
+func runReport(args []string) {
+	fs := flag.NewFlagSet("report", flag.ExitOnError)
+	since := fs.String("since", "7d", "Only include calls from the last N days (e.g. 1d, 7d, 30d; 0 = all time)")
+	output := fs.String("output", "slack-api-report.html", "Output HTML file path")
+	fs.Usage = cmdUsage(fs, "report [-since 7d] [-output report.html]",
+		"Generate an HTML report of Slack API calls recorded by SLACK_MCP_METRICS=1.")
+	must(fs.Parse(args))
+
+	metricsPath := tracker.MetricsPath()
+
+	var sinceTime time.Time
+	if *since != "0" && *since != "" {
+		d, err := parseDaysDuration(*since)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "slack-cli: invalid -since value %q: %v\n", *since, err)
+			os.Exit(1)
+		}
+		sinceTime = time.Now().Add(-d)
+	}
+
+	if err := tracker.GenerateReport(metricsPath, sinceTime, *output); err != nil {
+		fmt.Fprintf(os.Stderr, "slack-cli: report: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Fprintf(os.Stderr, "Report written to: %s\n", *output)
+}
+
+// parseDaysDuration parses a duration string like "7d", "30d", "1d".
+func parseDaysDuration(s string) (time.Duration, error) {
+	if strings.HasSuffix(s, "d") {
+		var days int
+		_, err := fmt.Sscanf(strings.TrimSuffix(s, "d"), "%d", &days)
+		if err != nil || days < 0 {
+			return 0, fmt.Errorf("expected format like 7d")
+		}
+		return time.Duration(days) * 24 * time.Hour, nil
+	}
+	return time.ParseDuration(s)
+}
+
 // call invokes a tool via the caller, prints the result, and exits on error.
 func call(ctx context.Context, cl caller, toolName string, arguments map[string]any) {
 	printResult(callRaw(ctx, cl, toolName, arguments))
@@ -757,6 +811,9 @@ Authentication (set one of):
   SLACK_MCP_XOXB_TOKEN                         Bot token         (limited — no search)
   SLACK_MCP_XOXC_TOKEN + SLACK_MCP_XOXD_TOKEN  Session tokens
 
+Metrics:
+  SLACK_MCP_METRICS=1                          Enable API call tracking (writes to ~/.cache/slack-mcp-server/api-calls.jsonl)
+
 Commands:
   Conversations
     history        Fetch channel/DM message history
@@ -787,6 +844,7 @@ Commands:
   Meta
     tools          List all available tools
     whoami         Print authenticated user identity
+    report         Generate HTML report of API calls (requires SLACK_MCP_METRICS=1)
 
 Run 'slack-cli <command> -help' for command-specific flags.
 See docs/04-slack-cli.md for full documentation.

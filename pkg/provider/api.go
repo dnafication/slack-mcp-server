@@ -16,6 +16,7 @@ import (
 
 	"github.com/korotovsky/slack-mcp-server/pkg/limiter"
 	"github.com/korotovsky/slack-mcp-server/pkg/provider/edge"
+	"github.com/korotovsky/slack-mcp-server/pkg/tracker"
 	"github.com/korotovsky/slack-mcp-server/pkg/transport"
 	"github.com/rusq/slackdump/v3/auth"
 	"github.com/slack-go/slack"
@@ -344,15 +345,24 @@ func (c *MCPSlackClient) AuthTestContext(ctx context.Context) (*slack.AuthTestRe
 }
 
 func (c *MCPSlackClient) GetUsersContext(ctx context.Context, options ...slack.GetUsersOption) ([]slack.User, error) {
-	return c.slackClient.GetUsersContext(ctx, options...)
+	start := time.Now()
+	res, err := c.slackClient.GetUsersContext(ctx, options...)
+	tracker.Record("users.list", "sdk", time.Since(start), err)
+	return res, err
 }
 
 func (c *MCPSlackClient) GetUsersInfo(users ...string) (*[]slack.User, error) {
-	return c.slackClient.GetUsersInfo(users...)
+	start := time.Now()
+	res, err := c.slackClient.GetUsersInfo(users...)
+	tracker.Record("users.info", "sdk", time.Since(start), err)
+	return res, err
 }
 
 func (c *MCPSlackClient) MarkConversationContext(ctx context.Context, channel, ts string) error {
-	return c.slackClient.MarkConversationContext(ctx, channel, ts)
+	start := time.Now()
+	err := c.slackClient.MarkConversationContext(ctx, channel, ts)
+	tracker.Record("conversations.mark", "sdk", time.Since(start), err)
+	return err
 }
 
 func (c *MCPSlackClient) GetConversationsContext(ctx context.Context, params *slack.GetConversationsParameters) ([]slack.Channel, string, error) {
@@ -362,7 +372,10 @@ func (c *MCPSlackClient) GetConversationsContext(ctx context.Context, params *sl
 	// In non Enterprise Grid setups we always use `conversations.list` api as it accepts both token types wtf.
 	if c.isEnterprise {
 		if c.isOAuth {
-			return c.slackClient.GetConversationsContext(ctx, params)
+			start := time.Now()
+			res, cur, err := c.slackClient.GetConversationsContext(ctx, params)
+			tracker.Record("conversations.list", "sdk", time.Since(start), err)
+			return res, cur, err
 		}
 
 		// Enterprise + non-OAuth: try edge API first (for DMs, MPIMs, etc.),
@@ -375,10 +388,15 @@ func (c *MCPSlackClient) GetConversationsContext(ctx context.Context, params *sl
 		// API here and return a merged, deduplicated result set with an
 		// empty cursor so the caller doesn't need to re-paginate.
 		if !c.edgeFailed {
+			edgeStart := time.Now()
 			edgeChannels, _, edgeErr := c.edgeClient.GetConversationsContext(ctx, nil)
+			tracker.Record("conversations.list", "edge", time.Since(edgeStart), edgeErr)
 			if edgeErr != nil {
 				c.edgeFailed = true
-				return c.slackClient.GetConversationsContext(ctx, params)
+				start := time.Now()
+				res, cur, err := c.slackClient.GetConversationsContext(ctx, params)
+				tracker.Record("conversations.list", "sdk", time.Since(start), err)
+				return res, cur, err
 			}
 
 			// Collect edge results into a map for deduplication.
@@ -436,7 +454,9 @@ func (c *MCPSlackClient) GetConversationsContext(ctx context.Context, params *sl
 				stdParams.Types = params.Types
 			}
 			for {
+				stdStart := time.Now()
 				stdChannels, nextCur, stdErr := c.slackClient.GetConversationsContext(ctx, stdParams)
+				tracker.Record("conversations.list", "sdk", time.Since(stdStart), stdErr)
 				if stdErr != nil {
 					break // standard API failed; keep what edge gave us
 				}
@@ -456,10 +476,15 @@ func (c *MCPSlackClient) GetConversationsContext(ctx context.Context, params *sl
 		}
 
 		// Edge API previously failed — use standard API directly.
-		return c.slackClient.GetConversationsContext(ctx, params)
+		start := time.Now()
+		res, cur, err := c.slackClient.GetConversationsContext(ctx, params)
+		tracker.Record("conversations.list", "sdk", time.Since(start), err)
+		return res, cur, err
 	}
 
+	start := time.Now()
 	channels, nextcur, err := c.slackClient.GetConversationsContext(ctx, params)
+	tracker.Record("conversations.list", "sdk", time.Since(start), err)
 	if err != nil {
 		return channels, nextcur, err
 	}
@@ -475,7 +500,9 @@ func (c *MCPSlackClient) GetConversationsContext(ctx context.Context, params *sl
 			}
 		}
 		if !hasIM {
+			imStart := time.Now()
 			ims, imErr := c.edgeClient.IMList(ctx)
+			tracker.Record("client.dms", "edge", time.Since(imStart), imErr)
 			if imErr == nil {
 				seen := make(map[string]struct{}, len(channels))
 				for _, ch := range channels {
@@ -522,79 +549,136 @@ func (c *MCPSlackClient) GetConversationsContext(ctx context.Context, params *sl
 }
 
 func (c *MCPSlackClient) GetConversationsForUserContext(ctx context.Context, params *slack.GetConversationsForUserParameters) ([]slack.Channel, string, error) {
-	return c.slackClient.GetConversationsForUserContext(ctx, params)
+	start := time.Now()
+	res, cur, err := c.slackClient.GetConversationsForUserContext(ctx, params)
+	tracker.Record("users.conversations", "sdk", time.Since(start), err)
+	return res, cur, err
 }
 
 func (c *MCPSlackClient) GetConversationHistoryContext(ctx context.Context, params *slack.GetConversationHistoryParameters) (*slack.GetConversationHistoryResponse, error) {
-	return c.slackClient.GetConversationHistoryContext(ctx, params)
+	start := time.Now()
+	res, err := c.slackClient.GetConversationHistoryContext(ctx, params)
+	tracker.Record("conversations.history", "sdk", time.Since(start), err)
+	return res, err
 }
 
 func (c *MCPSlackClient) GetConversationRepliesContext(ctx context.Context, params *slack.GetConversationRepliesParameters) (msgs []slack.Message, hasMore bool, nextCursor string, err error) {
-	return c.slackClient.GetConversationRepliesContext(ctx, params)
+	start := time.Now()
+	msgs, hasMore, nextCursor, err = c.slackClient.GetConversationRepliesContext(ctx, params)
+	tracker.Record("conversations.replies", "sdk", time.Since(start), err)
+	return
 }
 
 func (c *MCPSlackClient) SearchContext(ctx context.Context, query string, params slack.SearchParameters) (*slack.SearchMessages, *slack.SearchFiles, error) {
-	return c.slackClient.SearchContext(ctx, query, params)
+	start := time.Now()
+	msgs, files, err := c.slackClient.SearchContext(ctx, query, params)
+	tracker.Record("search.messages", "sdk", time.Since(start), err)
+	return msgs, files, err
 }
 
 func (c *MCPSlackClient) PostMessageContext(ctx context.Context, channelID string, options ...slack.MsgOption) (string, string, error) {
-	return c.slackClient.PostMessageContext(ctx, channelID, options...)
+	start := time.Now()
+	ts, ch, err := c.slackClient.PostMessageContext(ctx, channelID, options...)
+	tracker.Record("chat.postMessage", "sdk", time.Since(start), err)
+	return ts, ch, err
 }
 
 func (c *MCPSlackClient) AddReactionContext(ctx context.Context, name string, item slack.ItemRef) error {
-	return c.slackClient.AddReactionContext(ctx, name, item)
+	start := time.Now()
+	err := c.slackClient.AddReactionContext(ctx, name, item)
+	tracker.Record("reactions.add", "sdk", time.Since(start), err)
+	return err
 }
 
 func (c *MCPSlackClient) RemoveReactionContext(ctx context.Context, name string, item slack.ItemRef) error {
-	return c.slackClient.RemoveReactionContext(ctx, name, item)
+	start := time.Now()
+	err := c.slackClient.RemoveReactionContext(ctx, name, item)
+	tracker.Record("reactions.remove", "sdk", time.Since(start), err)
+	return err
 }
 
 func (c *MCPSlackClient) GetFileInfoContext(ctx context.Context, fileID string, count, page int) (*slack.File, []slack.Comment, *slack.Paging, error) {
-	return c.slackClient.GetFileInfoContext(ctx, fileID, count, page)
+	start := time.Now()
+	f, comments, paging, err := c.slackClient.GetFileInfoContext(ctx, fileID, count, page)
+	tracker.Record("files.info", "sdk", time.Since(start), err)
+	return f, comments, paging, err
 }
 
 func (c *MCPSlackClient) GetFileContext(ctx context.Context, downloadURL string, writer io.Writer) error {
-	return c.slackClient.GetFileContext(ctx, downloadURL, writer)
+	start := time.Now()
+	err := c.slackClient.GetFileContext(ctx, downloadURL, writer)
+	tracker.Record("files.get", "sdk", time.Since(start), err)
+	return err
 }
 
 func (c *MCPSlackClient) GetConversationInfoContext(ctx context.Context, input *slack.GetConversationInfoInput) (*slack.Channel, error) {
-	return c.slackClient.GetConversationInfoContext(ctx, input)
+	start := time.Now()
+	ch, err := c.slackClient.GetConversationInfoContext(ctx, input)
+	tracker.Record("conversations.info", "sdk", time.Since(start), err)
+	return ch, err
 }
 
 func (c *MCPSlackClient) ClientUserBoot(ctx context.Context) (*edge.ClientUserBootResponse, error) {
-	return c.edgeClient.ClientUserBoot(ctx)
+	start := time.Now()
+	res, err := c.edgeClient.ClientUserBoot(ctx)
+	tracker.Record("client.userBoot", "edge", time.Since(start), err)
+	return res, err
 }
 
 func (c *MCPSlackClient) UsersSearch(ctx context.Context, query string, count int) ([]slack.User, error) {
-	return c.edgeClient.UsersSearch(ctx, query, count)
+	start := time.Now()
+	res, err := c.edgeClient.UsersSearch(ctx, query, count)
+	tracker.Record("users.search", "edge", time.Since(start), err)
+	return res, err
 }
 
 func (c *MCPSlackClient) ClientCounts(ctx context.Context) (edge.ClientCountsResponse, error) {
-	return c.edgeClient.ClientCounts(ctx)
+	start := time.Now()
+	res, err := c.edgeClient.ClientCounts(ctx)
+	tracker.Record("client.counts", "edge", time.Since(start), err)
+	return res, err
 }
 
 func (c *MCPSlackClient) GetMutedChannels(ctx context.Context) (map[string]bool, error) {
-	return c.edgeClient.GetMutedChannels(ctx)
+	start := time.Now()
+	res, err := c.edgeClient.GetMutedChannels(ctx)
+	tracker.Record("client.userPrefs", "edge", time.Since(start), err)
+	return res, err
 }
 
 func (c *MCPSlackClient) GetUserGroupsContext(ctx context.Context, options ...slack.GetUserGroupsOption) ([]slack.UserGroup, error) {
-	return c.slackClient.GetUserGroupsContext(ctx, options...)
+	start := time.Now()
+	res, err := c.slackClient.GetUserGroupsContext(ctx, options...)
+	tracker.Record("usergroups.list", "sdk", time.Since(start), err)
+	return res, err
 }
 
 func (c *MCPSlackClient) GetUserGroupMembersContext(ctx context.Context, userGroup string, options ...slack.GetUserGroupMembersOption) ([]string, error) {
-	return c.slackClient.GetUserGroupMembersContext(ctx, userGroup, options...)
+	start := time.Now()
+	res, err := c.slackClient.GetUserGroupMembersContext(ctx, userGroup, options...)
+	tracker.Record("usergroups.users.list", "sdk", time.Since(start), err)
+	return res, err
 }
 
 func (c *MCPSlackClient) CreateUserGroupContext(ctx context.Context, userGroup slack.UserGroup, options ...slack.CreateUserGroupOption) (slack.UserGroup, error) {
-	return c.slackClient.CreateUserGroupContext(ctx, userGroup, options...)
+	start := time.Now()
+	res, err := c.slackClient.CreateUserGroupContext(ctx, userGroup, options...)
+	tracker.Record("usergroups.create", "sdk", time.Since(start), err)
+	return res, err
 }
 
 func (c *MCPSlackClient) UpdateUserGroupContext(ctx context.Context, userGroupID string, options ...slack.UpdateUserGroupsOption) (slack.UserGroup, error) {
-	return c.slackClient.UpdateUserGroupContext(ctx, userGroupID, options...)
+	start := time.Now()
+	res, err := c.slackClient.UpdateUserGroupContext(ctx, userGroupID, options...)
+	tracker.Record("usergroups.update", "sdk", time.Since(start), err)
+	return res, err
 }
 
 func (c *MCPSlackClient) UpdateUserGroupMembersContext(ctx context.Context, userGroup string, members string, options ...slack.UpdateUserGroupMembersOption) (slack.UserGroup, error) {
-	return c.slackClient.UpdateUserGroupMembersContext(ctx, userGroup, members, options...)
+	start := time.Now()
+	res, err := c.slackClient.UpdateUserGroupMembersContext(ctx, userGroup, members, options...)
+	tracker.Record("usergroups.users.update", "sdk", time.Since(start), err)
+	return res, err
 }
 
 func (c *MCPSlackClient) IsEnterprise() bool {

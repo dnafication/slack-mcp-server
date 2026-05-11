@@ -153,11 +153,16 @@ func (c *UserBootChannel) SlackChannel() slack.Channel {
 	return slack.Channel{
 		GroupConversation: slack.GroupConversation{
 			Conversation: slack.Conversation{
-				ID:                 c.ID,
-				Created:            slack.JSONTime(c.Created),
-				IsOpen:             c.IsOpen,
-				LastRead:           c.LastRead.SlackString(),
-				Latest:             &slack.Message{},
+				ID:       c.ID,
+				Created:  slack.JSONTime(c.Created),
+				IsOpen:   c.IsOpen,
+				LastRead: c.LastRead.SlackString(),
+				Latest: func() *slack.Message {
+					if ts := c.Latest.SlackString(); ts != "" && ts != "0" {
+						return &slack.Message{Msg: slack.Msg{Timestamp: ts}}
+					}
+					return nil
+				}(),
 				UnreadCount:        0,
 				UnreadCountDisplay: 0,
 				IsGroup:            c.IsGroup,

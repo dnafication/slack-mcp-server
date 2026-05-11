@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -544,7 +545,27 @@ func (ch *ConversationsHandler) ConversationsHistoryHandler(ctx context.Context,
 	if len(messages) > 0 && history.HasMore {
 		messages[len(messages)-1].Cursor = history.ResponseMetaData.NextCursor
 	}
-	return marshalMessagesToCSV(messages)
+
+	result, err := marshalMessagesToCSV(messages)
+	if err != nil {
+		return nil, err
+	}
+	// When using a numeric limit and we got exactly that many messages, warn that
+	// there may be additional messages even if the API did not return HasMore=true.
+	if params.oldest == "" && params.limit > 0 && len(messages) == params.limit {
+		if len(result.Content) > 0 {
+			if tc, ok := result.Content[0].(mcp.TextContent); ok {
+				tc.Text += fmt.Sprintf(
+					"\n# WARNING: Result count equals the limit (%d). "+
+						"There may be additional messages. "+
+						"Use the cursor from the last row or increase the limit to retrieve more.\n",
+					params.limit,
+				)
+				result.Content[0] = tc
+			}
+		}
+	}
+	return result, nil
 }
 
 // ConversationsRepliesHandler streams thread replies as CSV
@@ -1294,6 +1315,44 @@ func (ch *ConversationsHandler) scanTypeGroupForUnreads(
 		zap.Int("rateLimited", rateLimited))
 
 	return unreadChannels, apiCalls, scanned, rateLimited
+}
+
+// WhoamiHandler calls AuthTest and returns the authenticated user's identity as JSON.
+func (ch *ConversationsHandler) WhoamiHandler(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	ch.logger.Debug("WhoamiHandler called")
+
+	if ready, err := ch.apiProvider.IsReady(); !ready {
+		ch.logger.Error("API provider not ready", zap.Error(err))
+		return nil, err
+	}
+
+	resp, err := ch.apiProvider.Slack().AuthTestContext(ctx)
+	if err != nil {
+		ch.logger.Error("AuthTest failed", zap.Error(err))
+		return nil, err
+	}
+
+	type whoamiResult struct {
+		UserID string `json:"user_id"`
+		User   string `json:"user"`
+		Team   string `json:"team"`
+		TeamID string `json:"team_id"`
+		URL    string `json:"url"`
+	}
+
+	out := whoamiResult{
+		UserID: resp.UserID,
+		User:   resp.User,
+		Team:   resp.Team,
+		TeamID: resp.TeamID,
+		URL:    resp.URL,
+	}
+
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	return mcp.NewToolResultText(string(b)), nil
 }
 
 // getChannelDisplayName returns a human-readable name for a channel from conversations.info data.

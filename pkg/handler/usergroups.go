@@ -23,7 +23,7 @@ type UserGroup struct {
 	IsExternal  bool   `csv:"is_external" json:"is_external"`
 	DateCreate  string `csv:"date_create" json:"date_create,omitempty"`
 	DateUpdate  string `csv:"date_update" json:"date_update,omitempty"`
-	Users       string `csv:"-" json:"users,omitempty"`
+	Users       string `csv:"users" json:"users,omitempty"`
 }
 
 type UsergroupsHandler struct {
@@ -82,6 +82,9 @@ func (h *UsergroupsHandler) UsergroupsListHandler(ctx context.Context, request m
 			IsExternal:  g.IsExternal,
 			DateCreate:  formatJSONTime(g.DateCreate),
 			DateUpdate:  formatJSONTime(g.DateUpdate),
+		}
+		if includeUsers && len(g.Users) > 0 {
+			ug.Users = strings.Join(g.Users, ",")
 		}
 		userGroupList = append(userGroupList, ug)
 	}
@@ -442,6 +445,7 @@ func (h *UsergroupsHandler) handleListMyGroups(ctx context.Context, currentUserI
 			IsExternal:  g.IsExternal,
 			DateCreate:  formatJSONTime(g.DateCreate),
 			DateUpdate:  formatJSONTime(g.DateUpdate),
+			Users:       strings.Join(g.Users, ","),
 		}
 		userGroupList = append(userGroupList, ug)
 	}

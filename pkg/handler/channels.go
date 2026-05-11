@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/gocarina/gocsv"
 	"github.com/korotovsky/slack-mcp-server/pkg/provider"
 	"github.com/korotovsky/slack-mcp-server/pkg/server/auth"
 	"github.com/korotovsky/slack-mcp-server/pkg/text"
 	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/slack-go/slack"
 	"go.uber.org/zap"
 )
 
@@ -21,6 +23,7 @@ type Channel struct {
 	Topic       string `json:"topic"`
 	Purpose     string `json:"purpose"`
 	MemberCount int    `json:"memberCount"`
+	Latest      string `json:"latest,omitempty"`
 	Cursor      string `json:"cursor"`
 }
 
@@ -81,8 +84,8 @@ func (ch *ChannelsHandler) ChannelsResource(ctx context.Context, request mcp.Rea
 		channelList = append(channelList, Channel{
 			ID:          channel.ID,
 			Name:        channel.Name,
-			Topic:       channel.Topic,
-			Purpose:     channel.Purpose,
+			Topic:       escapeNewlines(channel.Topic),
+			Purpose:     escapeNewlines(channel.Purpose),
 			MemberCount: channel.MemberCount,
 		})
 	}
@@ -114,12 +117,14 @@ func (ch *ChannelsHandler) ChannelsHandler(ctx context.Context, request mcp.Call
 	types := request.GetString("channel_types", provider.PubChanType)
 	cursor := request.GetString("cursor", "")
 	limit := request.GetInt("limit", 0)
+	joined := request.GetBool("joined", false)
 
 	ch.logger.Debug("Request parameters",
 		zap.String("sort", sortType),
 		zap.String("channel_types", types),
 		zap.String("cursor", cursor),
 		zap.Int("limit", limit),
+		zap.Bool("joined", joined),
 	)
 
 	// MCP Inspector v0.14.0 has issues with Slice type
@@ -156,33 +161,57 @@ func (ch *ChannelsHandler) ChannelsHandler(ctx context.Context, request mcp.Call
 		channelList []Channel
 	)
 
-	allChannels := ch.apiProvider.ProvideChannelsMaps().Channels
-	ch.logger.Debug("Total channels available", zap.Int("count", len(allChannels)))
+	if joined {
+		// Use users.conversations to return only channels the caller is a member of.
+		// This calls the live Slack API and uses a Slack-native cursor (not the
+		// base64-encoded ID cursor used by the cache path).
+		channelList, nextcur = ch.fetchJoinedChannels(ctx, channelTypes, cursor, limit, sortType)
+	} else {
+		allChannels := ch.apiProvider.ProvideChannelsMaps().Channels
+		ch.logger.Debug("Total channels available", zap.Int("count", len(allChannels)))
 
-	channels := filterChannelsByTypes(allChannels, channelTypes)
-	ch.logger.Debug("Channels after filtering by type", zap.Int("count", len(channels)))
+		channels := filterChannelsByTypes(allChannels, channelTypes)
+		ch.logger.Debug("Channels after filtering by type", zap.Int("count", len(channels)))
 
-	var chans []provider.Channel
+		var chans []provider.Channel
+		chans, nextcur = paginateChannels(channels, cursor, limit)
 
-	chans, nextcur = paginateChannels(
-		channels,
-		cursor,
-		limit,
-	)
+		ch.logger.Debug("Pagination results",
+			zap.Int("returned_count", len(chans)),
+			zap.Bool("has_next_page", nextcur != ""),
+		)
 
-	ch.logger.Debug("Pagination results",
-		zap.Int("returned_count", len(chans)),
-		zap.Bool("has_next_page", nextcur != ""),
-	)
+		// When sorting by activity, enrich Latest from boot data for channels
+		// whose Latest was empty in the cache (standard API doesn't return it).
+		var bootLatest map[string]string
+		if sortType == "activity" {
+			bootLatest = ch.apiProvider.ProvideBootLatestTimestamps(ctx)
+		}
 
-	for _, channel := range chans {
-		channelList = append(channelList, Channel{
-			ID:          channel.ID,
-			Name:        channel.Name,
-			Topic:       channel.Topic,
-			Purpose:     channel.Purpose,
-			MemberCount: channel.MemberCount,
-		})
+		usersMap := ch.apiProvider.ProvideUsersMap()
+		for _, channel := range chans {
+			name := channel.Name
+			purpose := channel.Purpose
+			// Re-map IM names at query time in case users cache was not ready when channels were cached.
+			if channel.IsIM && channel.User != "" && usersMap != nil {
+				if u, ok := usersMap.Users[channel.User]; ok {
+					name = "@" + u.Name
+					purpose = "DM with " + u.RealName
+				}
+			}
+			latest := channel.Latest
+			if latest == "" && bootLatest != nil {
+				latest = bootLatest[channel.ID]
+			}
+			channelList = append(channelList, Channel{
+				ID:          channel.ID,
+				Name:        name,
+				Topic:       escapeNewlines(channel.Topic),
+				Purpose:     escapeNewlines(purpose),
+				MemberCount: channel.MemberCount,
+				Latest:      latest,
+			})
+		}
 	}
 
 	switch sortType {
@@ -190,6 +219,24 @@ func (ch *ChannelsHandler) ChannelsHandler(ctx context.Context, request mcp.Call
 		ch.logger.Debug("Sorting channels by popularity (member count)")
 		sort.Slice(channelList, func(i, j int) bool {
 			return channelList[i].MemberCount > channelList[j].MemberCount
+		})
+	case "activity":
+		ch.logger.Debug("Sorting channels by activity (latest message timestamp)")
+		sort.Slice(channelList, func(i, j int) bool {
+			ti := channelList[i].Latest
+			tj := channelList[j].Latest
+			// Channels with no known latest activity sort last
+			if ti == "" && tj == "" {
+				return false
+			}
+			if ti == "" {
+				return false
+			}
+			if tj == "" {
+				return true
+			}
+			// Slack timestamps are comparable as strings ("unix.micros" format)
+			return ti > tj
 		})
 	default:
 		ch.logger.Debug("No sorting applied", zap.String("sort_type", sortType))
@@ -207,6 +254,146 @@ func (ch *ChannelsHandler) ChannelsHandler(ctx context.Context, request mcp.Call
 	}
 
 	return mcp.NewToolResultText(string(csvBytes)), nil
+}
+
+// fetchJoinedChannels calls users.conversations to retrieve only channels the
+// authenticated user is a member of. It uses Slack-native cursor pagination and
+// returns at most `limit` results plus the next Slack cursor (empty if no more
+// pages). When sortType is "activity", Latest timestamps are enriched
+// progressively: boot API → channel cache → conversations.history (limit=1).
+func (ch *ChannelsHandler) fetchJoinedChannels(ctx context.Context, types []string, cursor string, limit int, sortType string) ([]Channel, string) {
+	usersMap := ch.apiProvider.ProvideUsersMap()
+
+	params := &slack.GetConversationsForUserParameters{
+		Types:           types,
+		ExcludeArchived: true,
+		Limit:           limit,
+		Cursor:          cursor,
+	}
+
+	slackChans, nextCursor, err := ch.apiProvider.Slack().GetConversationsForUserContext(ctx, params)
+	if err != nil {
+		ch.logger.Error("GetConversationsForUserContext failed", zap.Error(err))
+		return nil, ""
+	}
+
+	// users.conversations does not return Latest timestamps; enrich from the
+	// channel cache which has them from the boot API (edge tokens) or IM list.
+	cachedChannels := ch.apiProvider.ProvideChannelsMaps().Channels
+
+	// Primary enrichment: boot data has Latest for all member channels (edge tokens).
+	// Fall back to the channel cache for tokens where boot is unavailable.
+	var bootLatest map[string]string
+	if sortType == "activity" {
+		bootLatest = ch.apiProvider.ProvideBootLatestTimestamps(ctx)
+	}
+
+	var out []Channel
+	for _, c := range slackChans {
+		name := c.Name
+		purpose := c.Purpose.Value
+		if c.IsIM && c.User != "" && usersMap != nil {
+			if u, ok := usersMap.Users[c.User]; ok {
+				name = "@" + u.Name
+				purpose = "DM with " + u.RealName
+			}
+		}
+		latest := ""
+		if c.Latest != nil && c.Latest.Timestamp != "" {
+			latest = c.Latest.Timestamp
+		}
+		if latest == "" && sortType == "activity" {
+			if ts, ok := bootLatest[c.ID]; ok {
+				latest = ts
+			} else if cached, ok := cachedChannels[c.ID]; ok && cached.Latest != "" {
+				latest = cached.Latest
+			}
+		}
+		out = append(out, Channel{
+			ID:          c.ID,
+			Name:        name,
+			Topic:       escapeNewlines(c.Topic.Value),
+			Purpose:     escapeNewlines(purpose),
+			MemberCount: c.NumMembers,
+			Latest:      latest,
+		})
+	}
+
+	// Last-resort enrichment via conversations.history (limit=1): reliably
+	// returns the latest message timestamp for any channel the user can read,
+	// regardless of token type. Only triggered when sorting by activity and
+	// some channels still have no Latest after boot/cache enrichment.
+	if sortType == "activity" {
+		ch.enrichLatestViaHistory(ctx, out)
+	}
+
+	return out, nextCursor
+}
+
+// enrichLatestViaHistory fetches the latest message timestamp for channels
+// in `channels` that still have an empty Latest field, using concurrent
+// conversations.history calls (limit=1). Results are written back in place.
+func (ch *ChannelsHandler) enrichLatestViaHistory(ctx context.Context, channels []Channel) {
+	// Collect indices of channels missing Latest.
+	type job struct {
+		idx int
+		id  string
+	}
+	var jobs []job
+	for i, c := range channels {
+		if c.Latest == "" {
+			jobs = append(jobs, job{idx: i, id: c.ID})
+		}
+	}
+	if len(jobs) == 0 {
+		return
+	}
+
+	ch.logger.Debug("Enriching Latest via conversations.history", zap.Int("channels", len(jobs)))
+
+	type result struct {
+		idx int
+		ts  string
+	}
+
+	const maxConcurrent = 5
+	sem := make(chan struct{}, maxConcurrent)
+	results := make(chan result, len(jobs))
+	var wg sync.WaitGroup
+
+	for _, j := range jobs {
+		wg.Add(1)
+		go func(j job) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			resp, err := ch.apiProvider.Slack().GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{
+				ChannelID: j.id,
+				Limit:     1,
+			})
+			if err != nil {
+				ch.logger.Debug("conversations.history failed", zap.String("channel", j.id), zap.Error(err))
+				return
+			}
+			if resp != nil && len(resp.Messages) > 0 && resp.Messages[0].Timestamp != "" {
+				results <- result{idx: j.idx, ts: resp.Messages[0].Timestamp}
+			}
+		}(j)
+	}
+
+	wg.Wait()
+	close(results)
+
+	for r := range results {
+		channels[r.idx].Latest = r.ts
+	}
+}
+
+// escapeNewlines replaces literal newline characters with the two-character
+// sequence \n so that CSV output remains single-line and pipeable.
+func escapeNewlines(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", `\n`), "\n", `\n`)
 }
 
 func filterChannelsByTypes(channels map[string]provider.Channel, types []string) []provider.Channel {

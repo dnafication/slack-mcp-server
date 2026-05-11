@@ -168,6 +168,7 @@ type Channel struct {
 	Topic       string   `json:"topic"`
 	Purpose     string   `json:"purpose"`
 	MemberCount int      `json:"memberCount"`
+	Latest      string   `json:"latest,omitempty"` // Slack timestamp of newest message (e.g. "1710632873.037269")
 	IsMpIM      bool     `json:"mpim"`
 	IsIM        bool     `json:"im"`
 	IsPrivate   bool     `json:"private"`
@@ -404,6 +405,12 @@ func (c *MCPSlackClient) GetConversationsContext(ctx context.Context, params *sl
 							IsOrgShared:        ec.IsOrgShared,
 							IsPendingExtShared: ec.IsPendingExtShared,
 							NumMembers:         ec.NumMembers,
+							Latest: func() *slack.Message {
+								if ec.Latest != nil && ec.Latest.Timestamp != "" {
+									return &slack.Message{Msg: slack.Msg{Timestamp: ec.Latest.Timestamp}}
+								}
+								return nil
+							}(),
 						},
 						Name:       ec.Name,
 						IsArchived: ec.IsArchived,
@@ -485,7 +492,7 @@ func (c *MCPSlackClient) GetConversationsContext(ctx context.Context, params *sl
 					if im.User != "" {
 						members = []string{im.User}
 					}
-					channels = append(channels, slack.Channel{
+					ch := slack.Channel{
 						GroupConversation: slack.GroupConversation{
 							Conversation: slack.Conversation{
 								ID:          im.ID,
@@ -497,7 +504,13 @@ func (c *MCPSlackClient) GetConversationsContext(ctx context.Context, params *sl
 							IsArchived: im.IsArchived,
 							Members:    members,
 						},
-					})
+					}
+					// Propagate the latest message timestamp from the edge IM struct
+					// so it can be stored in the channel cache for activity-based sorting.
+					if latestTs := im.Latest.SlackString(); latestTs != "" && latestTs != "0" {
+						ch.Latest = &slack.Message{Msg: slack.Msg{Timestamp: latestTs}}
+					}
+					channels = append(channels, ch)
 				}
 			} else {
 				c.logger.Warn("Edge IMList fallback failed for IMs", zap.Error(imErr))
@@ -1015,6 +1028,7 @@ func (ap *ApiProvider) refreshChannelsInternal(ctx context.Context, force bool) 
 								c.User, c.Members, c.MemberCount,
 								c.IsIM, c.IsMpIM, c.IsPrivate, c.IsExtShared,
 								usersMap,
+								c.Latest,
 							)
 							newSnapshot.Channels[c.ID] = remappedChannel
 							newSnapshot.ChannelsInv[remappedChannel.Name] = c.ID
@@ -1131,6 +1145,10 @@ func (ap *ApiProvider) getChannelsMultiType(ctx context.Context, channelTypes []
 		}
 
 		for _, channel := range channels {
+			latestTs := ""
+			if channel.Latest != nil {
+				latestTs = channel.Latest.Timestamp
+			}
 			ch := mapChannel(
 				channel.ID,
 				channel.Name,
@@ -1145,6 +1163,7 @@ func (ap *ApiProvider) getChannelsMultiType(ctx context.Context, channelTypes []
 				channel.IsPrivate,
 				channel.IsExtShared,
 				ap.ProvideUsersMap().Users,
+				latestTs,
 			)
 			chans = append(chans, ch)
 		}
@@ -1230,6 +1249,29 @@ func (ap *ApiProvider) Slack() SlackAPI {
 	return ap.client
 }
 
+// ProvideBootLatestTimestamps calls the edge client.userBoot API and returns a
+// map of channel ID → latest message timestamp. Returns nil if the boot API is
+// unavailable (e.g., OAuth/bot tokens with no edge client).
+func (ap *ApiProvider) ProvideBootLatestTimestamps(ctx context.Context) map[string]string {
+	boot, err := ap.client.ClientUserBoot(ctx)
+	if err != nil {
+		ap.logger.Debug("ClientUserBoot unavailable for Latest enrichment", zap.Error(err))
+		return nil
+	}
+	m := make(map[string]string, len(boot.Channels)+len(boot.IMs))
+	for _, c := range boot.Channels {
+		if ts := c.Latest.SlackString(); isValidSlackTS(ts) {
+			m[c.ID] = ts
+		}
+	}
+	for _, im := range boot.IMs {
+		if ts := im.Latest.SlackString(); isValidSlackTS(ts) {
+			m[im.ID] = ts
+		}
+	}
+	return m
+}
+
 func (ap *ApiProvider) IsBotToken() bool {
 	client, ok := ap.client.(*MCPSlackClient)
 	return ok && client != nil && client.IsBotToken()
@@ -1286,6 +1328,7 @@ func mapChannel(
 	numMembers int,
 	isIM, isMpIM, isPrivate, isExtShared bool,
 	usersMap map[string]slack.User,
+	latest string,
 ) Channel {
 	channelName := name
 	finalPurpose := purpose
@@ -1345,6 +1388,7 @@ func mapChannel(
 		Topic:       finalTopic,
 		Purpose:     finalPurpose,
 		MemberCount: finalMemberCount,
+		Latest:      latest,
 		IsIM:        isIM,
 		IsMpIM:      isMpIM,
 		IsPrivate:   isPrivate,
@@ -1362,4 +1406,12 @@ func typesInclude(types []string, t string) bool {
 		}
 	}
 	return false
+}
+
+// isValidSlackTS returns true for a non-empty Slack timestamp that represents
+// a real message time. Slack timestamps are "unix.micros" strings starting with
+// a positive digit (e.g. "1710632873.037269"). Zero-time and negative timestamps
+// produced by Go's fasttime.Time zero value are rejected.
+func isValidSlackTS(ts string) bool {
+	return len(ts) > 0 && ts[0] >= '1' && ts[0] <= '9'
 }

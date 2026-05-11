@@ -89,6 +89,8 @@ func (d *directCaller) invoke(ctx context.Context, toolName string, arguments ma
 		result, err = d.groups.UsergroupsUpdateHandler(ctx, req)
 	case "usergroups_users_update":
 		result, err = d.groups.UsergroupsUsersUpdateHandler(ctx, req)
+	case "whoami":
+		result, err = d.conv.WhoamiHandler(ctx, req)
 	default:
 		fatal("unknown tool: %s", toolName)
 	}
@@ -116,6 +118,7 @@ var directToolList = []struct{ name, desc string }{
 	{"usergroups_create", "Create a new user group"},
 	{"usergroups_update", "Update a user group's metadata"},
 	{"usergroups_users_update", "Replace all members of a user group"},
+	{"whoami", "Print authenticated user identity (user ID, name, team)"},
 }
 
 func (d *directCaller) listTools(_ context.Context) {
@@ -287,6 +290,8 @@ func dispatch(cmd string, rest []string, cl caller, ctx context.Context) {
 	// ── meta ──────────────────────────────────────────────────────────────
 	case "tools":
 		runListTools(ctx, cl)
+	case "whoami":
+		runWhoami(ctx, cl, rest)
 	case "help", "--help", "-h":
 		globalUsage()
 	default:
@@ -475,7 +480,7 @@ func runFile(ctx context.Context, cl caller, args []string) {
 	fileID := fs.String("id", "", "File ID (Fxxxxxxxxxx) [required]")
 	decode := fs.Bool("decode", false, "Base64-decode binary content and write to stdout")
 	fs.Usage = cmdUsage(fs, "file -id <Fxxxxxxxxxx> [-decode]",
-		"Download an attachment by file ID (max 5 MB).")
+		"Download an attachment by file ID (max 5 MB).\n\nFile IDs appear in the attachmentIDs column of 'history' and 'replies' output.\nRequires SLACK_MCP_XOXP_TOKEN (user token) to download private files.")
 	must(fs.Parse(args))
 	requireFlag(fs, "id", *fileID)
 
@@ -491,11 +496,12 @@ func runChannels(ctx context.Context, cl caller, args []string) {
 	fs := flag.NewFlagSet("channels", flag.ExitOnError)
 	types := fs.String("types", "public_channel,private_channel,im,mpim",
 		"Comma-separated types: public_channel, private_channel, im, mpim")
-	sort := fs.String("sort", "", "Sort order: popularity")
+	sort := fs.String("sort", "", "Sort order: popularity, activity")
 	limit := fs.Int("limit", 100, "Max results (1-999)")
 	cursor := fs.String("cursor", "", "Pagination cursor")
-	fs.Usage = cmdUsage(fs, "channels [-types public_channel,private_channel] [-sort popularity] [-limit 100]",
-		"List channels.")
+	joined := fs.Bool("joined", false, "Only list channels you are a member of")
+	fs.Usage = cmdUsage(fs, "channels [-types public_channel,private_channel] [-sort popularity] [-joined] [-limit 100]",
+		"List channels.\n\nSort options: 'popularity' (by member count), 'activity' (by most recent message).\nUse -joined to restrict results to channels you are a member of.")
 	must(fs.Parse(args))
 
 	call(ctx, cl, "channels_list", args2map(
@@ -503,6 +509,7 @@ func runChannels(ctx context.Context, cl caller, args []string) {
 		"sort", *sort,
 		"limit", float64(*limit),
 		"cursor", *cursor,
+		"joined", *joined,
 	))
 }
 
@@ -621,6 +628,14 @@ func runListTools(ctx context.Context, cl caller) {
 		return
 	}
 	cl.(*directCaller).listTools(ctx)
+}
+
+func runWhoami(ctx context.Context, cl caller, args []string) {
+	fs := flag.NewFlagSet("whoami", flag.ExitOnError)
+	fs.Usage = cmdUsage(fs, "whoami", "Print the authenticated user's identity.")
+	must(fs.Parse(args))
+
+	call(ctx, cl, "whoami", map[string]any{})
 }
 
 // call invokes a tool via the caller, prints the result, and exits on error.
@@ -771,6 +786,7 @@ Commands:
 
   Meta
     tools          List all available tools
+    whoami         Print authenticated user identity
 
 Run 'slack-cli <command> -help' for command-specific flags.
 See docs/04-slack-cli.md for full documentation.

@@ -97,22 +97,29 @@ Channel type values: `all`, `dm`, `group_dm`, `partner`, `internal`
 ### `file` — download attachment
 
 ```bash
-slack-cli file -id F01234567                  # print base64-encoded content
+slack-cli file -id F01234567                    # print base64-encoded content
 slack-cli file -id F01234567 -decode > out.png  # decode and write raw bytes
 ```
+
+File IDs appear in the `AttachmentIDs` column of `history` and `replies` output.
+Requires `SLACK_MCP_XOXP_TOKEN` to download private files.
 
 ### `channels` — list channels
 
 ```bash
 slack-cli channels
 slack-cli channels -types public_channel,private_channel
-slack-cli channels -types im                  # DMs only
-slack-cli channels -types mpim                # group DMs only
-slack-cli channels -sort popularity -limit 200
-slack-cli channels -cursor <token>            # paginate
+slack-cli channels -types im                              # DMs only
+slack-cli channels -types mpim                            # group DMs only
+slack-cli channels -sort popularity -limit 200            # by member count
+slack-cli channels -joined -sort activity                 # your channels, most recently active first
+slack-cli channels -joined -sort activity -types public_channel  # public only
+slack-cli channels -cursor <token>                        # paginate
 ```
 
-Flags: `-types` (default `public_channel,private_channel,im,mpim`), `-sort`, `-limit` (default `100`), `-cursor`
+Flags: `-types` (default `public_channel,private_channel,im,mpim`), `-sort` (`popularity` or `activity`), `-joined` (only channels you're a member of), `-limit` (default `100`), `-cursor`
+
+> **Tip:** Use `-joined -sort activity` to list only your channels ranked by most recent message — the most useful starting point for catching up on Slack.
 
 ### `users` — search users
 
@@ -140,6 +147,14 @@ slack-cli my-groups
 ```
 
 Only the `list` action is permitted.
+
+### `whoami` — print your identity
+
+```bash
+slack-cli whoami
+```
+
+Calls `auth.test` and prints the authenticated user's workspace, user ID, username, and team ID.
 
 ### `tools` — list available tools
 
@@ -193,6 +208,11 @@ These exist in the underlying API but are intentionally blocked in the CLI:
 
 ## Tips
 
+- **Catching up on Slack?** Start here — lists your channels by most recent activity:
+  ```bash
+  slack-cli channels -joined -sort activity -types public_channel,private_channel
+  ```
+  Then read the top channels with `history -channel <ID> -limit 1d`.
 - **First run is slow** (~90 s) because the provider does two `auth.test` round-trips and populates the cache. Subsequent runs are fast (cache hit).
 - **Stale cache?** Delete the cache files to force a refresh:
   ```bash
